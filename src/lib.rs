@@ -9,6 +9,8 @@
 //! inspection, and diagnostic reporting.
 
 pub mod audio;
+pub mod cli;
+pub mod diagnostics;
 
 /// Current operational sprint of the SONAR engine.
 pub const SPRINT_ID: &str = "SONAR-S2";
