@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "sonar"
 version = "0.1.0"
 edition = "2021"
@@ -21,3 +21,8 @@ path = "src/main.rs"
 # S1 Zero-dependency policy: Initial foundation relies strictly on std.
 # Audio (cpal, symphonia), FFT (rustfft), and TUI (ratatui, crossterm)
 # dependencies will be introduced incrementally during their respective sprints.
+
+# S2 - Audio Device Discovery & Diagnostics:
+# CPAL: cross-platform audio host/device discovery and configuration inspection.
+# Windows default backend: WASAPI. Optional ASIO/JACK features NOT enabled in S2.
+cpal = "0.18.2"

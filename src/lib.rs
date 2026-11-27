@@ -1,13 +1,17 @@
-﻿//! # SONAR — Core Library
+//! # SONAR — Core Library
 //!
 //! Performance-oriented, keyboard-driven terminal music player.
 //!
-//! Sprint S1 establishes the foundational package layout, engineering
-//! standards, and verification harness. Audio decoding, output streams,
-//! real-time FFT, and terminal rendering are scheduled in subsequent sprints.
+//! Sprint S1 established the foundational package layout, engineering
+//! standards, and verification harness.
+//!
+//! Sprint S2 introduces audio host and device discovery, configuration
+//! inspection, and diagnostic reporting.
+
+pub mod audio;
 
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S1";
+pub const SPRINT_ID: &str = "SONAR-S2";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -16,7 +20,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[must_use]
 pub fn banner() -> String {
     format!(
-        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Engineering Foundation Operational",
+        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Audio Device Discovery & Diagnostics Operational",
         VERSION, SPRINT_ID
     )
 }
