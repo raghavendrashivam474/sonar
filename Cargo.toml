@@ -1,0 +1,23 @@
+﻿[package]
+name = "sonar"
+version = "0.1.0"
+edition = "2021"
+authors = ["Raghavendra Singh"]
+description = "A performance-oriented, keyboard-driven terminal music player."
+license = "MIT"
+readme = "README.md"
+keywords = ["audio", "music-player", "terminal", "tui", "fft"]
+categories = ["command-line-utilities", "multimedia::audio"]
+
+[lib]
+name = "sonar"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sonar"
+path = "src/main.rs"
+
+[dependencies]
+# S1 Zero-dependency policy: Initial foundation relies strictly on std.
+# Audio (cpal, symphonia), FFT (rustfft), and TUI (ratatui, crossterm)
+# dependencies will be introduced incrementally during their respective sprints.
