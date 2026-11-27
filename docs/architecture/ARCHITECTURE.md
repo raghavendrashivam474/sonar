@@ -1,82 +1,55 @@
-﻿# SONAR — System Architecture
+# SONAR — Architecture Specification
 
 ## 1. System Overview
 
-SONAR is designed with a strict **unidirectional, decoupled, multi-threaded architecture** separating real-time audio output, audio analysis, and user interface rendering.
+SONAR is a performance-oriented, keyboard-driven terminal music player engineered in Rust for modern operating systems, with primary operational baselines on Windows 10/11 x64 (MSVC).
 
-\\\	ext
-                     +---------------------------------------+
-                     |           SONAR APPLICATION           |
-                     +---------------------------------------+
-                                         |
-                                         v
-                     +---------------------------------------+
-                     |         Application State & Bus       |
-                     +---------------------------------------+
-                                         |
-                    +--------------------+--------------------+
-                    |                                         |
-                    v                                         v
-+---------------------------------------+ +---------------------------------------+
-|             Audio Engine              | |              Terminal UI              |
-+---------------------------------------+ +---------------------------------------+
-|  +---------------+ +---------------+  | |  +---------------+ +---------------+  |
-|  | Symphonia Dec | | Track Queue   |  | |  | Ratatui Frame | | Crossterm Evs |  |
-|  +---------------+ +---------------+  | |  +---------------+ +---------------+  |
-|                  |                    | |                  |                    |
-|                  v                    | |                  v                    |
-|       +---------------------+         | |       +---------------------+         |
-|       |    PCM Pipeline     |         | |       |  Visualizer Widget  |         |
-|       +---------------------+         | |       +---------------------+         |
-+-------------------|-------------------+ +-------------------|-------------------+
-                    |                                         ^
-                    v                                         |
-+---------------------------------------+                     |
-|         Bounded Ringbuffer            |                     |
-+---------------------------------------+                     |
-|           Lock-Free Audio SPSC        |                     |
-+-------------------|-------------------+                     |
-                    |                                         |
-           +--------+--------+                                |
-           |                 |                                |
-           v                 v                                |
-+---------------------+ +-------------------------------------+ |
-|     CPAL Output     | |       Independent Analysis Path     | |
-|     (Speakers)      | |  +-------------------------------+  | |
-+---------------------+ |  |      RustFFT Transform        |--+ |
-                        |  +-------------------------------+    |
-                        +---------------------------------------+
-\\\
+The engine follows a multi-tier modular architecture designed to keep high-frequency real-time audio threads strictly isolated from decoding workloads, terminal rendering loops, and operating system device discovery.
 
----
+## 2. Layered Architecture
++------------------------------------------------------------------+
+| Command Line Interface (CLI) |
+| src/cli/ (commands: devices, doctor, version) |
++------------------------------------------------------------------+
+|
++------------------------------------------------------------------+
+| Diagnostics & Health Service |
+| src/diagnostics/ (report, health aggregation) |
++------------------------------------------------------------------+
+|
++------------------------------------------------------------------+
+| Audio Subsystem Layer (CPAL) |
+| src/audio/host.rs - Host discovery & lifecycle (WASAPI) |
+| src/audio/device.rs - Output endpoint enumeration & metadata |
+| src/audio/config.rs - Sample format & rate range inspection |
++------------------------------------------------------------------+
+|
++------------------------------------------------------------------+
+| Operating System Audio Subsystem |
+| Windows Audio Session API (WASAPI) |
++------------------------------------------------------------------+
 
-## 2. Core Architectural Principles
+text
 
-### 2.1 Audio Isolation & Real-Time Safety
-- Audio callbacks running on the OS audio thread (WASAPI / CPAL) must **never** perform blocking I/O, allocate heap memory, or acquire contested mutexes.
-- Audio and visualization pipelines communicate via **lock-free single-producer single-consumer (SPSC) ringbuffers**.
 
-### 2.2 Decoupled UI Rendering
-- The Terminal UI (Ratatui/Crossterm) runs on a dedicated rendering loop at a target rate (e.g. 30–60 FPS).
-- Any frame drop in the terminal UI will **never** cause audio stutter or buffer underrun.
+## 3. Subsystem Breakdown
 
-### 2.3 Explicit Ownership & Thread Boundaries
-- AudioThread: Dedicated to feeding the hardware sound card.
-- Worker/DecoderThread: Responsible for reading files, parsing containers, and filling PCM buffers.
-- UIThread: Responsible for capturing keyboard events and drawing terminal frames.
+### 3.1 Audio Subsystem (`src/audio/`)
+- **Host Management (`host.rs`)**: Discovers registered audio backends (`cpal::available_hosts()`) and verifies host initialization. Windows default: WASAPI.
+- **Device Management (`device.rs`)**: Enumerates output-capable endpoints, resolves default endpoints, queries GUIDs and driver names, with per-device fault isolation.
+- **Stream Configuration (`config.rs`)**: Inspects supported sample rates, channel layouts, sample formats (`U8`, `I16`, `I24`, `I32`, `I64`, `F32`, `F64`), and buffer frame ranges.
 
-### 2.4 Error Handling & Graceful Degradation
-- All operations return structured Result<T, SonarError> types.
-- Device disconnects or unreadable audio tracks are handled gracefully with diagnostics, avoiding panics.
+### 3.2 Diagnostics Subsystem (`src/diagnostics/`)
+- Encapsulates system health checks into pure data models (`AudioSystemReport`).
+- Generates human-readable terminal output for standard device listings, verbose configuration tables, and subsystem health reports (`sonar doctor`).
+- Aggregates non-fatal warnings without terminating diagnostic scans.
 
----
+### 3.3 CLI Layer (`src/cli/`)
+- Routes CLI invocations to application services without containing CPAL or backend logic.
+- Implements deterministic process exit codes (`0` success, `1` invalid arguments, `2` fatal failure).
 
-## 3. Anticipated Crate Ecosystem
-
-| Layer | Technology | Justification |
-| :--- | :--- | :--- |
-| **Audio Output** | cpal | Low-level cross-platform audio I/O with native WASAPI support on Windows. |
-| **Audio Decoding** | symphonia | Pure-Rust, multi-format (MP3, FLAC, WAV, AAC, OGG) media decoding. |
-| **FFT Analysis** | rustfft | High-performance, pure-Rust discrete Fast Fourier Transform. |
-| **Terminal TUI** | ratatui + crossterm | Modern terminal UI primitives and cross-platform terminal control. |
-| **Error Handling**| thiserror | Structured, zero-overhead domain error definitions. |
+## 4. Planned Subsystems (Future Sprints)
+- **Audio Decoder & Stream Buffer (Sprint S3)**: Multi-format audio decoding (WAV, FLAC, MP3 via Symphonia) into raw PCM ring buffers.
+- **Audio Playback Engine (Sprint S4)**: Real-time audio playback callback thread and playback controls.
+- **Real-Time FFT Analyzer (Sprint S5)**: Fast Fourier Transform frequency analysis over output samples.
+- **Terminal UI Visualization (Sprint S6)**: Interactive keyboard-driven Ratatui interface.
