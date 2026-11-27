@@ -3,6 +3,8 @@
 //! Provides hardware-independent audio abstractions, host and device discovery,
 //! configuration inspection, and error handling over system audio backends (WASAPI).
 
+pub mod config;
+pub mod device;
 pub mod host;
 
 use std::fmt;
