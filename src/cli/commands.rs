@@ -1,13 +1,10 @@
-﻿//! # SONAR — CLI Commands & Dispatch
+//! # SONAR — CLI Commands & Dispatch
 //!
 //! Parses command-line arguments and routes execution to diagnostics,
 //! decoding, and real-time playback subsystems without leaking external library types.
 
 use crate::decoder::{inspect_file, open_decoder, AudioDecoder, AudioFileMetadata};
 use crate::diagnostics::inspect_audio_system;
-use crate::playback::PlaybackController;
-use crate::tui::run_app;
-use crate::visualization::SpectrumAnalyzer;
 use std::path::Path;
 
 /// Documented process exit codes for SONAR CLI invocations.
@@ -246,7 +243,11 @@ fn execute_decode(file_path: &str) -> i32 {
     exit_codes::SUCCESS
 }
 
+#[cfg(feature = "tui")]
 fn execute_play(file_path: &str) -> i32 {
+    use crate::playback::PlaybackController;
+    use crate::tui::run_app;
+    use crate::visualization::SpectrumAnalyzer;
     let (analyzer, viz_tx) = SpectrumAnalyzer::spawn();
     let mut controller = PlaybackController::new(0.8);
     controller.set_analysis_sender(viz_tx);
@@ -268,6 +269,18 @@ fn execute_play(file_path: &str) -> i32 {
     }
 
     exit_codes::SUCCESS
+}
+
+/// Fallback for builds without the `tui` feature: the interactive terminal
+/// UI is not compiled in, so `sonar play` cannot start.
+#[cfg(not(feature = "tui"))]
+fn execute_play(file_path: &str) -> i32 {
+    eprintln!("Error: 'play' requires the terminal UI, which is not compiled into this build.");
+    eprintln!("File: {file_path}");
+    eprintln!(
+        "Rebuild with the `tui` Cargo feature (or the default features) to enable `sonar play`."
+    );
+    exit_codes::FATAL_TUI_ERROR
 }
 
 fn format_inspection(meta: &AudioFileMetadata) -> String {
