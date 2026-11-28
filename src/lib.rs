@@ -7,13 +7,16 @@
 //!
 //! Sprint S2 introduces audio host and device discovery, configuration
 //! inspection, and diagnostic reporting.
+//!
+//! Sprint S3 introduces audio file decoding and PCM pipeline via Symphonia.
 
 pub mod audio;
 pub mod cli;
+pub mod decoder;
 pub mod diagnostics;
 
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S2";
+pub const SPRINT_ID: &str = "SONAR-S3";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -22,7 +25,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[must_use]
 pub fn banner() -> String {
     format!(
-        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Audio Device Discovery & Diagnostics Operational",
+        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Audio Decoding & PCM Pipeline Operational",
         VERSION, SPRINT_ID
     )
 }

@@ -26,3 +26,12 @@ path = "src/main.rs"
 # CPAL: cross-platform audio host/device discovery and configuration inspection.
 # Windows default backend: WASAPI. Optional ASIO/JACK features NOT enabled in S2.
 cpal = "0.18.2"
+
+# S3 - Audio File Decoding & PCM Pipeline:
+# Symphonia: Rust-native audio demuxing and decoding.
+# Enabled features: WAV container, PCM codec, MP3 codec, FLAC codec+container,
+# OGG container, Vorbis codec. No isomp4/alac/other features enabled.
+[dependencies.symphonia]
+version = "=0.5.4"
+default-features = false
+features = ["wav", "pcm", "mp3", "flac", "ogg", "vorbis"]
