@@ -1,0 +1,40 @@
+﻿graph TB
+    subgraph Presentation Layer
+        CLI[CLI Module]
+        TUI[TUI Module - Ratatui]
+        GUI[Future Flutter UI]
+    end
+
+    subgraph Application Layer
+        Controller[PlaybackController / Application Service]
+    end
+
+    subgraph Domain Layer
+        State[PlaybackState & Snapshot]
+        Models[Track / Queue Models - S6.1]
+    end
+
+    subgraph Audio Engine
+        Decoder[Symphonia Decoder Worker]
+        Pipeline[PcmAdapter & Lock-Free SPSC RingBuffer]
+        Sink[CpalAudioSink - Real-Time Callback]
+        Viz[FFT SpectrumAnalyzer]
+    end
+
+    subgraph Infrastructure & Platform
+        Storage[Filesystem / Future SQLite]
+        OSAudio[WASAPI / ALSA / Android Audio]
+    end
+
+    CLI --> Controller
+    TUI --> Controller
+    GUI --> Controller
+    Controller --> State
+    Controller --> Models
+    Controller --> Decoder
+    Controller --> Sink
+    Decoder --> Storage
+    Decoder --> Pipeline
+    Decoder --> Viz
+    Pipeline --> Sink
+    Sink --> OSAudio
