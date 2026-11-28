@@ -1,8 +1,9 @@
 ﻿"""
 Deterministic fixture generator for SONAR automated decoder test suite.
-Generates minimal, standard-compliant WAV, FLAC, and OGG/Vorbis test assets
+Generates minimal, standard-compliant WAV, FLAC, OGG/Vorbis, and MP3 test assets
 containing a 440 Hz sinusoidal test tone (0.25 seconds, 44.1 kHz, 16-bit stereo).
 """
+
 import os
 import numpy as np
 import soundfile as sf
@@ -34,6 +35,11 @@ def generate():
     ogg_path = os.path.join(fixtures_dir, "sample.ogg")
     sf.write(ogg_path, audio, sample_rate, format="OGG", subtype="VORBIS")
     print(f"Generated {ogg_path} ({os.path.getsize(ogg_path)} bytes)")
+
+    # 4. MP3
+    mp3_path = os.path.join(fixtures_dir, "sample.mp3")
+    sf.write(mp3_path, audio, sample_rate, format="MP3")
+    print(f"Generated {mp3_path} ({os.path.getsize(mp3_path)} bytes)")
 
 if __name__ == "__main__":
     generate()
