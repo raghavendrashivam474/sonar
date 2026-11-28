@@ -188,7 +188,7 @@ impl CpalAudioSink {
         let controls_cb = Arc::clone(&controls);
 
         let err_fn = |err| {
-            eprintln!("SONAR Audio Stream Error: {err}");
+            log::error!(target: "sonar::audio", "Audio output stream error: {err}");
         };
 
         // Real-time callback: reads from SPSC consumer, applies gain, writes to hardware slice.

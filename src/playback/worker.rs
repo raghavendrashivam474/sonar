@@ -104,7 +104,7 @@ impl DecoderWorker {
                             break;
                         }
                         Err(e) => {
-                            eprintln!("Decoder error in worker thread: {e}");
+                            log::error!(target: "sonar::decoder", "Decoder worker error: {e}");
                             producer.mark_eof();
                             break;
                         }
