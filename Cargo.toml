@@ -26,6 +26,8 @@ path = "src/main.rs"
 # CPAL: cross-platform audio host/device discovery and configuration inspection.
 # Windows default backend: WASAPI. Optional ASIO/JACK features NOT enabled in S2.
 cpal = "0.18.2"
+crossterm = "0.28"
+ratatui = "0.29"
 
 # S3 - Audio File Decoding & PCM Pipeline:
 # Symphonia: Rust-native audio demuxing and decoding.
