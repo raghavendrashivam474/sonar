@@ -1,18 +1,29 @@
-﻿# SONAR
+# SONAR
 
-**SONAR** is a performance-oriented, keyboard-driven terminal music player written in Rust for Windows 10/11 x64 (`WASAPI` via `CPAL`).
+**SONAR** is a high-performance, cross-platform audio engine and music playback ecosystem written in Rust.
 
-Current Sprint Baseline: **SONAR-S4 (`FIRST SOUND` — Realtime Playback & Terminal Experience)**
+**Current Operational Baseline:** `SONAR-S6.0.2` (Architecture Contract Finalization & Core Engine Hardening)
 
 ---
 
-## Capabilities
+## Current Implemented Capabilities
 
-- **Realtime Audio Playback (`S4`):** Low-latency local audio playback over Windows WASAPI with a dedicated Symphonia decoder worker thread, format/sample-rate adaptation (`PcmAdapter`), and a wait-free bounded Single-Producer Single-Consumer (`SPSC`) atomic ring buffer.
-- **Interactive Terminal UI (`S4`):** Restrained dark cyan/emerald terminal interface built with `ratatui` and `crossterm`, featuring track metadata, real-time progress gauge, volume/mute badges, active output device readout, and a panic-safe `TerminalGuard`.
-- **Live Frequency Spectrum (`S4`):** Non-blocking audio tap feeding a 1024-point Hann-windowed Radix-2 Cooley-Tukey FFT analyzer rendering 24 smoothed logarithmic frequency bars at ~30 FPS.
-- **Multi-Format Audio Decoding (`S3`):** Container probing and incremental packet-by-packet PCM decoding for **WAV**, **FLAC**, **MP3**, and **OGG/Vorbis** via `Symphonia`.
-- **Audio Device Discovery & Diagnostics (`S2`):** Host enumeration, output device inspection, supported stream configuration ranges, and automated health diagnostics (`sonar doctor`).
+- **Real-Time Audio Engine:** Low-latency playback via CPAL/WASAPI with zero heap allocations on the audio callback path, atomic volume/mute controls, and lock-free SPSC ring buffering.
+- **Multi-Format Audio Decoding:** Container probing and incremental PCM decoding for **WAV**, **FLAC**, **MP3**, and **OGG/Vorbis** via Symphonia (`=0.5.4`).
+- **Interactive Terminal UI:** Restrained dark cyan/emerald terminal interface built with `ratatui` and `crossterm`, featuring track metadata, real-time progress gauge, volume/mute badges, active output device readout, and a panic-safe terminal guard.
+- **Live Frequency Spectrum:** Non-blocking audio tap feeding a 1024-point Hann-windowed Radix-2 Cooley-Tukey FFT spectrum analyzer rendering logarithmic frequency bars at ~30 FPS.
+- **Audio Diagnostics (`sonar doctor`):** Host enumeration, device capability inspection, supported stream ranges, and automated subsystem health checks.
+- **Structured Diagnostics:** Non-blocking structured logging via the standard `log` facade.
+
+---
+
+## Cargo Features
+
+| Feature | Description | Default |
+| :--- | :--- | :--- |
+| `cli` | Command-line interface parser and text output commands (`devices`, `doctor`, `inspect`, `decode`) | Yes |
+| `tui` | Interactive terminal UI for `sonar play` (includes `ratatui` & `crossterm`) | Yes |
+| `flutter` | Reserved marker for Flutter Rust Bridge integration surface | No |
 
 ---
 
@@ -22,62 +33,27 @@ Current Sprint Baseline: **SONAR-S4 (`FIRST SOUND` — Realtime Playback & Termi
 # Play an audio file in the interactive terminal UI
 cargo run --release -- play <FILE>
 
+# Inspect audio container, track codec, and metadata tags
+cargo run -- inspect <FILE>
+
+# Incremental test-decode of an audio file through EOF with audio statistics
+cargo run -- decode <FILE>
+
 # List available audio output devices
 cargo run -- devices
 cargo run -- devices --verbose
 
 # Run comprehensive audio subsystem diagnostics
 cargo run -- doctor
-
-# Inspect audio container, codec, track properties, and metadata tags
-cargo run -- inspect <FILE>
-
-# Test-decode an audio file through EOF and report acoustic statistics
-cargo run -- decode <FILE>
-
-# Display help and version information
-cargo run -- --help
-cargo run -- --version
-
 ```
 
 ---
 
-## Interactive TUI Keyboard Controls
+## Planned Capabilities (Forward Roadmap)
 
-| Key | Action |
-| --- | --- |
-| `Space` | Toggle Play / Pause |
-| `S` | Stop playback |
-| `+` / `=` / `Up` | Increase volume (+5%) |
-| `-` / `_` / `Down` | Decrease volume (-5%) |
-| `M` | Toggle Mute |
-| `Q` / `Esc` | Cleanly shut down playback and restore terminal |
-
----
-
-## Verification & Quality Gates
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-targets
-cargo build --release
-
-```
-
----
-
-## Documentation Index
-
-* System Architecture
-* Development Guide
-* ADR-0001: Initial Architecture
-* ADR-0002: Audio Device Discovery
-* ADR-0003: Audio Decoding & PCM Pipeline
-* ADR-0004: Realtime Playback Architecture
-* ADR-0005: Terminal UI Architecture
-* S4 Current State Report
-* S4 Engineering Report
-
-```
+- **S6.1:** Rich Domain Models (`Track`, `Artist`, `Album`, `Playlist`) and Multi-Track Queue Management.
+- **S6.2:** Shared Application Core with unified Command/Query/Event dispatch.
+- **S6.3:** Local Library Indexing & SQLite Persistence with FTS5 search.
+- **S6.4:** Legal Online Music Provider Integrations (Jamendo, Internet Archive).
+- **S6.5:** Modern Desktop GUI (Flutter Desktop via Flutter Rust Bridge v2).
+- **S6.6:** Android Integration with Native `AudioFocus`, Foreground Playback Service, and `MediaSession`.
