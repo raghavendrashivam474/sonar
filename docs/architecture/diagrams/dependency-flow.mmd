@@ -1,0 +1,9 @@
+﻿graph TD
+    Presentation[Presentation Layer] --> Application[Application Layer]
+    Application --> Domain[Domain Layer]
+    Application --> AudioEngine[Audio Engine]
+    Application --> Infrastructure[Infrastructure Layer]
+    Application --> Platform[Platform Layer]
+    Infrastructure --> Domain
+    AudioEngine --> Domain
+    AudioEngine --> Platform

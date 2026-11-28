@@ -16,6 +16,18 @@ path = "src/lib.rs"
 [[bin]]
 name = "sonar"
 path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+# S6.0.2 (WP-02) - Cargo feature gating.
+# default: preserves the S1-S4 terminal experience exactly (CLI + TUI).
+default = ["cli", "tui"]
+# cli: command-line interface (devices, doctor, inspect, decode, play dispatch).
+cli = []
+# tui: interactive terminal UI for `sonar play`; implies cli + terminal deps.
+tui = ["cli", "dep:ratatui", "dep:crossterm"]
+# flutter: reserved marker for the future FRB integration surface (S6.5+).
+flutter = []
 
 [dependencies]
 # S1 Zero-dependency policy: Initial foundation relies strictly on std.
@@ -26,8 +38,9 @@ path = "src/main.rs"
 # CPAL: cross-platform audio host/device discovery and configuration inspection.
 # Windows default backend: WASAPI. Optional ASIO/JACK features NOT enabled in S2.
 cpal = "0.18.2"
-crossterm = "0.28"
-ratatui = "0.29"
+log = "0.4"
+crossterm = { version = "0.28", optional = true }
+ratatui = { version = "0.29", optional = true }
 
 # S3 - Audio File Decoding & PCM Pipeline:
 # Symphonia: Rust-native audio demuxing and decoding.
@@ -37,3 +50,9 @@ ratatui = "0.29"
 version = "=0.5.4"
 default-features = false
 features = ["wav", "pcm", "mp3", "flac", "ogg", "vorbis"]
+
+# S6.0.2: diagnostics tests exercise the CLI module and require the cli feature.
+[[test]]
+name = "diagnostics_tests"
+path = "tests/diagnostics_tests.rs"
+required-features = ["cli"]

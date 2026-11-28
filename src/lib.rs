@@ -11,17 +11,19 @@
 //! Sprint S3 introduces audio file decoding and PCM pipeline via Symphonia.
 
 pub mod audio;
+#[cfg(feature = "cli")]
 pub mod cli;
 pub mod decoder;
 pub mod diagnostics;
 pub mod output;
 pub mod pipeline;
 pub mod playback;
+#[cfg(feature = "tui")]
 pub mod tui;
 pub mod visualization;
 
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S4";
+pub const SPRINT_ID: &str = "SONAR-S6.0.2";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

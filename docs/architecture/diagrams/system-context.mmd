@@ -1,0 +1,21 @@
+﻿graph TD
+    User([User])
+    TUI[Terminal UI - Ratatui]
+    Flutter[Desktop / Mobile UI - Flutter]
+    OSMedia[OS Media Controls / Android MediaSession]
+    Core[SONAR Application & Audio Engine - Rust]
+    FS[(Local Filesystem)]
+    DB[(SQLite Library DB - Planned)]
+    Providers[(Online Music Providers - Planned)]
+    AudioHW((Audio Output Hardware))
+
+    User --> TUI
+    User --> Flutter
+    User --> OSMedia
+    TUI --> Core
+    Flutter --> Core
+    OSMedia --> Core
+    Core --> FS
+    Core --> DB
+    Core --> Providers
+    Core --> AudioHW

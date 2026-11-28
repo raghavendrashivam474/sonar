@@ -14,6 +14,11 @@ use cpal::{SampleFormat, Stream, SupportedStreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
+/// Default preallocated scratch buffer size for format conversion in real-time callbacks.
+/// Fixed at 2048 samples (~46ms stereo audio at 44.1 kHz), safely exceeding typical
+/// WASAPI/ALSA/AAudio period sizes (256-1024 frames) without any runtime allocation.
+pub const RT_SCRATCH_BUFFER_CAPACITY: usize = 2048;
+
 /// Shared atomic volume and mute controls accessed by both UI/controller
 /// and the real-time CPAL callback.
 #[derive(Debug)]
@@ -83,6 +88,56 @@ pub trait AudioSink: Send {
     fn controls(&self) -> &Arc<SharedAudioControls>;
 }
 
+/// Hardened conversion helper for I16 audio callbacks without dynamic allocation.
+///
+/// Reads samples via `consumer.read_with_gain_or_silence()` into `scratch` in chunks,
+/// converts them to `i16`, and writes to `data`.
+#[inline]
+pub fn render_i16_chunked(
+    consumer: &mut PcmConsumer,
+    data: &mut [i16],
+    scratch: &mut [f32],
+    gain: f32,
+) {
+    let scratch_cap = scratch.len();
+    if scratch_cap == 0 {
+        data.fill(0);
+        return;
+    }
+    for chunk in data.chunks_mut(scratch_cap) {
+        let slice = &mut scratch[..chunk.len()];
+        consumer.read_with_gain_or_silence(slice, gain);
+        for (dest, &src) in chunk.iter_mut().zip(slice.iter()) {
+            *dest = f32_to_i16(src);
+        }
+    }
+}
+
+/// Hardened conversion helper for U16 audio callbacks without dynamic allocation.
+///
+/// Reads samples via `consumer.read_with_gain_or_silence()` into `scratch` in chunks,
+/// converts them to `u16`, and writes to `data`.
+#[inline]
+pub fn render_u16_chunked(
+    consumer: &mut PcmConsumer,
+    data: &mut [u16],
+    scratch: &mut [f32],
+    gain: f32,
+) {
+    let scratch_cap = scratch.len();
+    if scratch_cap == 0 {
+        data.fill(32768);
+        return;
+    }
+    for chunk in data.chunks_mut(scratch_cap) {
+        let slice = &mut scratch[..chunk.len()];
+        consumer.read_with_gain_or_silence(slice, gain);
+        for (dest, &src) in chunk.iter_mut().zip(slice.iter()) {
+            *dest = f32_to_u16(src);
+        }
+    }
+}
+
 /// Production CPAL audio sink managing WASAPI output stream lifecycle.
 pub struct CpalAudioSink {
     _stream: Stream,
@@ -133,10 +188,11 @@ impl CpalAudioSink {
         let controls_cb = Arc::clone(&controls);
 
         let err_fn = |err| {
-            eprintln!("SONAR Audio Stream Error: {err}");
+            log::error!(target: "sonar::audio", "Audio output stream error: {err}");
         };
 
-        // Real-time callback: reads from SPSC consumer, applies gain, writes to hardware slice
+        // Real-time callback: reads from SPSC consumer, applies gain, writes to hardware slice.
+        // Guaranteed zero dynamic heap allocation in all format paths.
         let stream = match sample_format {
             SampleFormat::F32 => device.build_output_stream(
                 config,
@@ -148,36 +204,24 @@ impl CpalAudioSink {
                 None,
             ),
             SampleFormat::I16 => {
-                let mut scratch = Vec::new();
+                let mut scratch = vec![0.0_f32; RT_SCRATCH_BUFFER_CAPACITY];
                 device.build_output_stream(
                     config,
                     move |data: &mut [i16], _: &cpal::OutputCallbackInfo| {
                         let gain = controls_cb.effective_gain();
-                        if scratch.len() != data.len() {
-                            scratch.resize(data.len(), 0.0);
-                        }
-                        consumer.read_with_gain_or_silence(&mut scratch, gain);
-                        for (dest, &src) in data.iter_mut().zip(scratch.iter()) {
-                            *dest = f32_to_i16(src);
-                        }
+                        render_i16_chunked(&mut consumer, data, &mut scratch, gain);
                     },
                     err_fn,
                     None,
                 )
             }
             SampleFormat::U16 => {
-                let mut scratch = Vec::new();
+                let mut scratch = vec![0.0_f32; RT_SCRATCH_BUFFER_CAPACITY];
                 device.build_output_stream(
                     config,
                     move |data: &mut [u16], _: &cpal::OutputCallbackInfo| {
                         let gain = controls_cb.effective_gain();
-                        if scratch.len() != data.len() {
-                            scratch.resize(data.len(), 0.0);
-                        }
-                        consumer.read_with_gain_or_silence(&mut scratch, gain);
-                        for (dest, &src) in data.iter_mut().zip(scratch.iter()) {
-                            *dest = f32_to_u16(src);
-                        }
+                        render_u16_chunked(&mut consumer, data, &mut scratch, gain);
                     },
                     err_fn,
                     None,
@@ -324,6 +368,7 @@ impl AudioSink for MockAudioSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::ring_buffer::new_spsc_buffer;
 
     #[test]
     fn test_shared_audio_controls_volume_and_mute() {
@@ -357,5 +402,47 @@ mod tests {
 
         sink.pause().unwrap();
         assert!(!sink.is_playing);
+    }
+
+    #[test]
+    fn test_render_i16_chunked_zero_allocation_exact_and_oversized() {
+        let (mut producer, mut consumer, _mon) = new_spsc_buffer(32);
+        producer.write_samples(&[0.0, 0.5, -0.5, 1.0, -1.0]);
+
+        // Test with scratch smaller than data slice to verify chunking loop
+        let mut scratch = [0.0_f32; 2];
+        let mut data = [0_i16; 6];
+        render_i16_chunked(&mut consumer, &mut data, &mut scratch, 1.0);
+
+        assert_eq!(data[0], 0);
+        assert_eq!(data[1], 16384);
+        assert_eq!(data[2], -16384);
+        assert_eq!(data[3], 32767);
+        assert_eq!(data[4], -32768);
+        assert_eq!(data[5], 0); // Underrun / silence fill
+    }
+
+    #[test]
+    fn test_render_u16_chunked_zero_allocation_exact_and_oversized() {
+        let (mut producer, mut consumer, _mon) = new_spsc_buffer(32);
+        producer.write_samples(&[0.0, 1.0, -1.0]);
+
+        let mut scratch = [0.0_f32; 2];
+        let mut data = [0_u16; 4];
+        render_u16_chunked(&mut consumer, &mut data, &mut scratch, 1.0);
+
+        assert_eq!(data[0], 32768); // Midpoint
+        assert_eq!(data[1], 65535); // Max
+        assert_eq!(data[2], 0); // Min
+        assert_eq!(data[3], 32768); // Silence midpoint
+    }
+
+    #[test]
+    fn test_render_i16_chunked_zero_capacity_scratch_fills_silence() {
+        let (_producer, mut consumer, _mon) = new_spsc_buffer(8);
+        let mut empty_scratch: [f32; 0] = [];
+        let mut data = [99_i16; 4];
+        render_i16_chunked(&mut consumer, &mut data, &mut empty_scratch, 1.0);
+        assert_eq!(data, [0, 0, 0, 0]);
     }
 }
