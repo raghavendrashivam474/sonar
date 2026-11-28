@@ -1,10 +1,13 @@
-//! # SONAR — CLI Commands & Dispatch
+﻿//! # SONAR — CLI Commands & Dispatch
 //!
-//! Parses command-line arguments and routes execution to diagnostics and
-//! decoding subsystems without leaking external library types.
+//! Parses command-line arguments and routes execution to diagnostics,
+//! decoding, and real-time playback subsystems without leaking external library types.
 
 use crate::decoder::{inspect_file, open_decoder, AudioDecoder, AudioFileMetadata};
 use crate::diagnostics::inspect_audio_system;
+use crate::playback::PlaybackController;
+use crate::tui::run_app;
+use crate::visualization::SpectrumAnalyzer;
 use std::path::Path;
 
 /// Documented process exit codes for SONAR CLI invocations.
@@ -17,6 +20,8 @@ pub mod exit_codes {
     pub const FATAL_AUDIO_ERROR: i32 = 2;
     /// Audio decoding error, unsupported format, or corrupted file (S3).
     pub const FATAL_DECODER_ERROR: i32 = 3;
+    /// Terminal user interface or interactive runtime error (S4).
+    pub const FATAL_TUI_ERROR: i32 = 4;
 }
 
 /// Parsed command representation.
@@ -30,6 +35,8 @@ pub enum CliCommand {
     Inspect { file_path: String },
     /// Incremental test-decode of an audio file through EOF, reporting stats.
     Decode { file_path: String },
+    /// Play an audio file in the interactive terminal music player (S4).
+    Play { file_path: String },
     /// Display help/usage information.
     Help,
     /// Display application version banner.
@@ -79,6 +86,16 @@ impl CliCommand {
                     file_path: items[1].clone(),
                 })
             }
+            "play" => {
+                if items.len() < 2 || items[1].trim().is_empty() {
+                    return Err(
+                        "Error: 'play' requires a file path.\nUsage: sonar play <FILE>".into(),
+                    );
+                }
+                Ok(Self::Play {
+                    file_path: items[1].clone(),
+                })
+            }
             "--help" | "-h" | "help" => Ok(Self::Help),
             "--version" | "-V" | "version" => Ok(Self::Version),
             unknown => Err(format!(
@@ -121,6 +138,7 @@ pub fn execute_command(cmd: CliCommand) -> i32 {
         },
         CliCommand::Inspect { file_path } => execute_inspect(&file_path),
         CliCommand::Decode { file_path } => execute_decode(&file_path),
+        CliCommand::Play { file_path } => execute_play(&file_path),
     }
 }
 
@@ -228,6 +246,30 @@ fn execute_decode(file_path: &str) -> i32 {
     exit_codes::SUCCESS
 }
 
+fn execute_play(file_path: &str) -> i32 {
+    let (analyzer, viz_tx) = SpectrumAnalyzer::spawn();
+    let mut controller = PlaybackController::new(0.8);
+    controller.set_analysis_sender(viz_tx);
+
+    let path = Path::new(file_path);
+    if let Err(e) = controller.load_file(path) {
+        eprintln!("Error loading audio file '{file_path}':\n  {e}");
+        return exit_codes::FATAL_DECODER_ERROR;
+    }
+
+    if let Err(e) = controller.play() {
+        eprintln!("Error starting playback for '{file_path}':\n  {e}");
+        return exit_codes::FATAL_AUDIO_ERROR;
+    }
+
+    if let Err(e) = run_app(controller, analyzer.state) {
+        eprintln!("Terminal UI error: {e}");
+        return exit_codes::FATAL_TUI_ERROR;
+    }
+
+    exit_codes::SUCCESS
+}
+
 fn format_inspection(meta: &AudioFileMetadata) -> String {
     let mut out = String::new();
     out.push_str("SONAR — Audio File Inspection\n");
@@ -286,6 +328,7 @@ pub fn print_usage() {
     println!("    sonar <COMMAND> [OPTIONS]");
     println!();
     println!("COMMANDS:");
+    println!("    play <FILE>           Play audio file in interactive terminal UI");
     println!("    devices               List available audio output devices");
     println!(
         "    devices --verbose     Inspect technical capabilities and supported configurations"
@@ -367,12 +410,27 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_play_valid_and_missing_arg() {
+        let args = vec!["play", "music/song.flac"];
+        let cmd = CliCommand::parse_args(args).unwrap();
+        assert_eq!(
+            cmd,
+            CliCommand::Play {
+                file_path: "music/song.flac".into(),
+            }
+        );
+
+        let missing = vec!["play"];
+        assert!(CliCommand::parse_args(missing).is_err());
+    }
+
+    #[test]
     fn test_parse_unknown_argument_returns_error() {
-        let args = vec!["play", "track.mp3"];
+        let args = vec!["frobnicate", "track.mp3"];
         let res = CliCommand::parse_args(args);
         assert!(res.is_err());
         assert!(res
             .unwrap_err()
-            .contains("Unknown command or option: 'play'"));
+            .contains("Unknown command or option: 'frobnicate'"));
     }
 }

@@ -14,9 +14,14 @@ pub mod audio;
 pub mod cli;
 pub mod decoder;
 pub mod diagnostics;
+pub mod output;
+pub mod pipeline;
+pub mod playback;
+pub mod tui;
+pub mod visualization;
 
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S3";
+pub const SPRINT_ID: &str = "SONAR-S4";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -25,7 +30,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[must_use]
 pub fn banner() -> String {
     format!(
-        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Audio Decoding & PCM Pipeline Operational",
+        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Realtime Audio Playback & Terminal Experience Operational",
         VERSION, SPRINT_ID
     )
 }
