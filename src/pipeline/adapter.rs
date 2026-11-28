@@ -195,7 +195,7 @@ fn adapt_channels_slice(
     }
 
     if src_channels == 2 && dst_channels == 1 {
-        for frame in src.chunks_exact(2).take(frames) {
+        for frame in src.chunks_exact(src_channels).take(frames) {
             let l = if frame[0].is_finite() { frame[0] } else { 0.0 };
             let r = if frame[1].is_finite() { frame[1] } else { 0.0 };
             out.push((0.5 * (l + r)).clamp(-1.0, 1.0));
