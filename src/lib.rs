@@ -23,7 +23,7 @@ pub mod tui;
 pub mod visualization;
 
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S4";
+pub const SPRINT_ID: &str = "SONAR-S6.0.2";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
