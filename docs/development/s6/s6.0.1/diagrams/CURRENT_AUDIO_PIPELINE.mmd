@@ -1,0 +1,50 @@
+﻿flowchart LR
+    subgraph Storage ["Storage Layer"]
+        File[("Audio File<br/>.wav | .flac | .mp3 | .ogg")]
+    end
+
+    subgraph Decoder_Subsystem ["Decoder Subsystem (src/decoder/)"]
+        FormatProbe["Format Probing<br/>open_and_probe()"]
+        Reader["Symphonia FormatReader<br/>next_packet()"]
+        Decoder["Symphonia Decoder<br/>decode()"]
+        Convert["convert_audio_buffer()<br/>Reusable SampleBuffer f32"]
+        PcmChunkOut["PcmChunk<br/>format: PcmFormat<br/>samples: Vec f32<br/>frames, start_frame"]
+    end
+
+    subgraph Pipeline_Subsystem ["PCM Pipeline Subsystem (src/pipeline/)"]
+        Adapter["PcmAdapter::adapt_chunk()"]
+        Resampler["Stateful Linear Interpolator<br/>phase tracking across chunks"]
+        Mixdown["Channel Matrix Adapt<br/>Mono / Stereo / Multichannel"]
+        MonoTap["Optional Mono Tap<br/>Normalized Average"]
+    end
+
+    subgraph Buffer_Subsystem ["Lock-Free Ring Buffer (src/pipeline/ring_buffer.rs)"]
+        Producer["PcmProducer::write_samples()"]
+        StorageRing[("Shared Ring Storage<br/>Box Slice AtomicU32<br/>Capacity: 250ms")]
+        Consumer["PcmConsumer::read_with_gain_or_silence()"]
+    end
+
+    subgraph Viz_Subsystem ["Visualization (src/visualization/)"]
+        SyncChan{{"SyncSender Vec f32<br/>try_send (non-blocking)"}}
+        Analyzer["SpectrumAnalyzer<br/>1024-pt Hann Window + FFT"]
+        SpecAtomic[("SpectrumState<br/>24 AtomicU32 Bins")]
+    end
+
+    subgraph Output_Subsystem ["Output Subsystem (src/output/)"]
+        CpalStream["CPAL Stream Callback<br/>F32 / I16 / U16"]
+        Controls[("SharedAudioControls<br/>Atomic volume_bits, muted")]
+        Hardware["Operating System DAC / Device"]
+    end
+
+    %% Pipeline Flow
+    File --> FormatProbe --> Reader --> Decoder --> Convert --> PcmChunkOut
+    PcmChunkOut --> Adapter
+    Adapter --> Resampler --> Mixdown --> Producer
+    Adapter -.-> MonoTap --> SyncChan --> Analyzer --> SpecAtomic
+
+    Producer -->|"store sanitized to_bits()"| StorageRing
+    StorageRing -->|"load from_bits()"| Consumer
+
+    Consumer -->|"apply gain + clamp"| CpalStream
+    Controls -.->|"effective_gain()"| CpalStream
+    CpalStream --> Hardware

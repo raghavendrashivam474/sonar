@@ -1,0 +1,57 @@
+﻿flowchart TB
+    subgraph Frontend_Tier ["Frontend Tier (Flutter / Dart)"]
+        WinApp["Windows Desktop App<br/>(Flutter Desktop)"]
+        AndApp["Android Mobile App<br/>(Flutter Android)"]
+        CliApp["Terminal Player (CLI / TUI)<br/>(Preserved Rust Executable)"]
+    end
+
+    subgraph Integration_Boundary ["Integration Boundary (FRB & FFI)"]
+        FRB["Flutter Rust Bridge (FRB v2)<br/>Command / Query / Stream Bindings<br/>NO PCM AUDIO DATA"]
+        PlatformChannels["Platform Channels (JNI / Kotlin)<br/>Audio Focus, MediaSession, Notification"]
+    end
+
+    subgraph Application_Core ["Shared Rust Application Core (Layered In-Crate)"]
+        Facade["ApplicationService (Facade)<br/>dispatch(Command) | query(Query) | events()"]
+        QueueMgr["Queue & Playlist Manager<br/>Track, Queue, Repeat, Shuffle"]
+        LibraryMgr["Local Library Indexer<br/>Metadata Cache, Directory Scan"]
+        ProviderRegistry["Provider Registry<br/>LocalMusicProvider | OnlineProvider"]
+    end
+
+    subgraph Persistence_Tier ["Persistence Tier"]
+        DbEngine[("Local SQLite Database<br/>(rusqlite / bundled)<br/>Tracks, Playlists, Playback History")]
+    end
+
+    subgraph Audio_Engine ["Shared Rust Audio Engine (Preserved S1-S4 Baseline)"]
+        Controller["PlaybackController<br/>(implements PlaybackDataSource)"]
+        DecoderPipeline["Decoder & PCM Pipeline<br/>FileDecoder, PcmAdapter, SPSC Buffer"]
+        SinkTrait["AudioSink Trait<br/>(Abstract Output Contract)"]
+    end
+
+    subgraph Platform_Adapters ["Platform Audio Adapters"]
+        CpalWin["Windows Audio Adapter<br/>(CpalAudioSink / WASAPI)"]
+        AndroidAdapter["Android Audio Adapter<br/>(Native AAudio / Oboe or CPAL AAudio)"]
+        AndroidLifecycle["Android Background Service<br/>MediaSessionCompat & AudioFocus Handler"]
+    end
+
+    %% Connections
+    WinApp --> FRB
+    AndApp --> FRB
+    AndApp --> PlatformChannels
+    CliApp -->|"in-process"| Facade
+
+    FRB --> Facade
+    Facade --> QueueMgr
+    Facade --> LibraryMgr
+    Facade --> ProviderRegistry
+    Facade --> Controller
+
+    LibraryMgr --> DbEngine
+    QueueMgr --> DbEngine
+
+    Controller --> DecoderPipeline
+    Controller --> SinkTrait
+
+    SinkTrait --> CpalWin
+    SinkTrait --> AndroidAdapter
+    PlatformChannels -.-> AndroidLifecycle
+    AndroidLifecycle -.-> AndroidAdapter

@@ -1,0 +1,72 @@
+﻿flowchart TB
+    subgraph UI_Thread ["Thread 1: Main / UI Thread"]
+        Entry["src/main.rs (CLI Entry)"]
+        CliCmd["src/cli/commands.rs (Composition Root)"]
+        TuiApp["src/tui/app.rs (run_app @ 30 FPS)"]
+        TerminalGuard["src/tui/terminal.rs (TerminalGuard)"]
+        TuiView["src/tui/view.rs (draw_ui)"]
+    end
+
+    subgraph Controller_Layer ["State & Coordination Layer"]
+        Controller["src/playback/controller.rs (PlaybackController)"]
+        PDS["PlaybackDataSource (Trait)"]
+        SharedCtrl["src/output/stream.rs (SharedAudioControls: Arc)"]
+        RingMon["src/pipeline/ring_buffer.rs (RingBufferMonitor)"]
+    end
+
+    subgraph Worker_Thread ["Thread 2: Decoder Worker Thread"]
+        Worker["src/playback/worker.rs (DecoderWorker)"]
+        FileDec["src/decoder/stream.rs (FileDecoder)"]
+        Symphonia["Symphonia Engine (Demux / Decode)"]
+        Adapter["src/pipeline/adapter.rs (PcmAdapter)"]
+        Producer["src/pipeline/ring_buffer.rs (PcmProducer)"]
+    end
+
+    subgraph FFT_Thread ["Thread 3: Spectrum Analyzer Thread"]
+        Analyzer["src/visualization/analyzer.rs (SpectrumAnalyzer)"]
+        FFT["src/visualization/fft.rs (Radix-2 FFT)"]
+        SpecState["src/visualization/analyzer.rs (SpectrumState: Arc)"]
+    end
+
+    subgraph Realtime_Callback ["Thread 4: Real-Time Audio Callback (OS / CPAL)"]
+        Consumer["src/pipeline/ring_buffer.rs (PcmConsumer)"]
+        CpalSink["src/output/stream.rs (CpalAudioSink)"]
+        AudioDevice["OS Audio Endpoint (WASAPI / DirectSound)"]
+    end
+
+    subgraph LockFree_Channel ["Lock-Free Shared Memory"]
+        RingBuf[("Lock-Free SPSC Ring Buffer<br/>AtomicU32 IEEE-754 Bits<br/>(DEFAULT_BUFFER_DURATION_MS: 250ms)")]
+    end
+
+    %% Wiring
+    Entry --> CliCmd
+    CliCmd -->|"play <FILE>"| Controller
+    CliCmd -->|"spawns"| Analyzer
+    CliCmd -->|"passes controller"| TuiApp
+
+    TuiApp --> TerminalGuard
+    TuiApp --> TuiView
+    TuiApp -->|"poll / execute"| PDS
+    Controller -.->|"implements"| PDS
+
+    Controller -->|"spawns"| Worker
+    Controller -->|"initializes"| CpalSink
+    Controller -->|"queries metrics"| RingMon
+    Controller -->|"volume / mute"| SharedCtrl
+
+    Worker --> FileDec
+    FileDec --> Symphonia
+    FileDec -->|"PcmChunk"| Adapter
+    Adapter -->|"push_samples"| Producer
+    Adapter -.->|"try_send mono f32"| Analyzer
+    Producer -->|"lock-free write"| RingBuf
+
+    Analyzer --> FFT
+    Analyzer -->|"updates atomic bins"| SpecState
+    TuiView -.->|"reads spectrum"| SpecState
+    TuiView -.->|"reads snapshot"| PDS
+
+    RingBuf -->|"lock-free read"| Consumer
+    CpalSink --> Consumer
+    CpalSink -->|"reads gain"| SharedCtrl
+    CpalSink --> AudioDevice
