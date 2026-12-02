@@ -58,3 +58,5 @@ features = ["wav", "pcm", "mp3", "flac", "ogg", "vorbis"]
 name = "diagnostics_tests"
 path = "tests/diagnostics_tests.rs"
 required-features = ["cli"]
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

@@ -4,7 +4,50 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'dto.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Returns the operational SONAR engine and bridge version string.
 String bridgeVersion() => RustLib.instance.api.crateBridgeApiBridgeVersion();
+
+/// Initializes the SONAR audio engine and bridge coordinator.
+/// Safe to call multiple times (idempotent).
+bool bridgeInit() => RustLib.instance.api.crateBridgeApiBridgeInit();
+
+/// Loads a local audio file and returns its initial playback snapshot.
+Future<PlaybackSnapshotDto> bridgeLoadFile({required String path}) =>
+    RustLib.instance.api.crateBridgeApiBridgeLoadFile(path: path);
+
+/// Starts or resumes audio playback.
+Future<void> bridgePlay() => RustLib.instance.api.crateBridgeApiBridgePlay();
+
+/// Pauses active audio rendering.
+Future<void> bridgePause() => RustLib.instance.api.crateBridgeApiBridgePause();
+
+/// Toggles between Play and Pause states.
+Future<void> bridgeTogglePlayPause() =>
+    RustLib.instance.api.crateBridgeApiBridgeTogglePlayPause();
+
+/// Stops playback and resets stream position.
+Future<void> bridgeStop() => RustLib.instance.api.crateBridgeApiBridgeStop();
+
+/// Sets output volume multiplier (`0.0..=1.0`).
+Future<void> bridgeSetVolume({required double volume}) =>
+    RustLib.instance.api.crateBridgeApiBridgeSetVolume(volume: volume);
+
+/// Toggles audio output mute state.
+Future<void> bridgeToggleMute() =>
+    RustLib.instance.api.crateBridgeApiBridgeToggleMute();
+
+/// Retrieves an instantaneous non-blocking snapshot of playback state.
+PlaybackSnapshotDto bridgeGetSnapshot() =>
+    RustLib.instance.api.crateBridgeApiBridgeGetSnapshot();
+
+/// Retrieves the current 24-bin logarithmic visualizer frame.
+/// Zero raw PCM samples cross this boundary.
+VisualizerFrameDto bridgeGetVisualizerFrame() =>
+    RustLib.instance.api.crateBridgeApiBridgeGetVisualizerFrame();
+
+/// Gracefully terminates worker threads and releases audio streams.
+Future<void> bridgeShutdown() =>
+    RustLib.instance.api.crateBridgeApiBridgeShutdown();
