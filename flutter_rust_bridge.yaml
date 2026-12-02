@@ -1,0 +1,6 @@
+rust_input: "crate::bridge::api"
+rust_root: "."
+dart_output: "apps/flutter/lib/src/rust"
+dart_root: "apps/flutter"
+rust_features:
+  - flutter

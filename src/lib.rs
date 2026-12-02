@@ -11,6 +11,8 @@
 //! Sprint S3 introduces audio file decoding and PCM pipeline via Symphonia.
 
 pub mod audio;
+#[cfg(feature = "flutter")]
+pub mod bridge;
 #[cfg(feature = "cli")]
 pub mod cli;
 pub mod decoder;
@@ -22,8 +24,11 @@ pub mod playback;
 pub mod tui;
 pub mod visualization;
 
+#[cfg(feature = "flutter")]
+mod frb_generated;
+
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S6.0.2";
+pub const SPRINT_ID: &str = "SONAR-S6.0.3";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
