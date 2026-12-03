@@ -12,6 +12,7 @@ categories = ["command-line-utilities", "multimedia::audio"]
 [lib]
 name = "sonar"
 path = "src/lib.rs"
+crate-type = ["lib", "cdylib"]
 
 [[bin]]
 name = "sonar"
@@ -27,9 +28,10 @@ cli = []
 # tui: interactive terminal UI for `sonar play`; implies cli + terminal deps.
 tui = ["cli", "dep:ratatui", "dep:crossterm"]
 # flutter: reserved marker for the future FRB integration surface (S6.5+).
-flutter = []
+flutter = ["dep:flutter_rust_bridge"]
 
 [dependencies]
+flutter_rust_bridge = { version = "=2.13.0", optional = true }
 # S1 Zero-dependency policy: Initial foundation relies strictly on std.
 # Audio (cpal, symphonia), FFT (rustfft), and TUI (ratatui, crossterm)
 # dependencies will be introduced incrementally during their respective sprints.
@@ -56,3 +58,5 @@ features = ["wav", "pcm", "mp3", "flac", "ogg", "vorbis"]
 name = "diagnostics_tests"
 path = "tests/diagnostics_tests.rs"
 required-features = ["cli"]
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

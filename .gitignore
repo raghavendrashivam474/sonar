@@ -1,4 +1,4 @@
-﻿# Rust build artifacts
+# Rust build artifacts
 target/
 debug/
 *.pdb
@@ -22,3 +22,10 @@ desktop.ini
 # Logs & Temporaries
 *.log
 *.tmp
+# Flutter artifacts
+apps/flutter/.dart_tool/
+apps/flutter/.flutter-plugins
+apps/flutter/.flutter-plugins-dependencies
+apps/flutter/build/
+apps/flutter/windows/flutter/ephemeral/
+apps/flutter/.packages
