@@ -1,4 +1,4 @@
-//! # SONAR — Bridge Coordinator & Actor Service
+﻿//! # SONAR — Bridge Coordinator & Actor Service
 //!
 //! Manages the lifecycle of a dedicated actor thread that exclusively owns
 //! the single [`PlaybackController`] instance and [`SpectrumAnalyzer`].
@@ -102,10 +102,13 @@ impl BridgeService {
     /// Retrieves an instantaneous playback snapshot.
     pub fn get_snapshot(&self) -> PlaybackSnapshotDto {
         let (resp_tx, resp_rx) = mpsc::channel();
-        if self.cmd_tx.send(BridgeMsg::GetSnapshot { resp: resp_tx }).is_err() {
+        if self
+            .cmd_tx
+            .send(BridgeMsg::GetSnapshot { resp: resp_tx })
+            .is_err()
+        {
             return PlaybackSnapshotDto::empty();
         }
-
         resp_rx
             .recv_timeout(Duration::from_millis(500))
             .unwrap_or_else(|_| PlaybackSnapshotDto::empty())
@@ -120,7 +123,11 @@ impl BridgeService {
     /// Gracefully terminates the coordinator actor and audio engine.
     pub fn shutdown(&self) -> Result<(), String> {
         let (resp_tx, resp_rx) = mpsc::channel();
-        if self.cmd_tx.send(BridgeMsg::Shutdown { resp: resp_tx }).is_err() {
+        if self
+            .cmd_tx
+            .send(BridgeMsg::Shutdown { resp: resp_tx })
+            .is_err()
+        {
             return Ok(());
         }
         let _ = resp_rx.recv_timeout(Duration::from_secs(2));
@@ -140,9 +147,9 @@ fn run_actor_loop(cmd_rx: Receiver<BridgeMsg>, mono_tx: SyncSender<Vec<f32>>) {
                 let _ = resp.send(res);
             }
             Ok(BridgeMsg::LoadFile { path, resp }) => {
-                let res = controller.load_file(&path).map(|()| {
-                    PlaybackSnapshotDto::from_snapshot(&controller.snapshot())
-                });
+                let res = controller
+                    .load_file(&path)
+                    .map(|()| PlaybackSnapshotDto::from_snapshot(&controller.snapshot()));
                 let _ = resp.send(res);
             }
             Ok(BridgeMsg::GetSnapshot { resp }) => {
@@ -165,5 +172,52 @@ fn run_actor_loop(cmd_rx: Receiver<BridgeMsg>, mono_tx: SyncSender<Vec<f32>>) {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bridge_service_singleton_initialization() {
+        let service1 = BridgeService::get_or_init();
+        let service2 = BridgeService::get_or_init();
+        assert!(Arc::ptr_eq(&service1, &service2));
+    }
+
+    #[test]
+    fn test_bridge_service_get_snapshot_nonblocking() {
+        let service = BridgeService::get_or_init();
+        let snapshot = service.get_snapshot();
+        // Snapshot should return a valid state representation
+        assert!(!snapshot.state.is_empty());
+    }
+
+    #[test]
+    fn test_bridge_service_visualizer_frame_returns_24_bins() {
+        let service = BridgeService::get_or_init();
+        let frame = service.get_visualizer_frame();
+        assert_eq!(frame.magnitudes.len(), 24);
+    }
+
+    #[test]
+    fn test_bridge_service_execute_volume_and_mute() {
+        let service = BridgeService::get_or_init();
+        let res_vol = service.execute(PlaybackCommand::SetVolume(0.8));
+        assert!(res_vol.is_ok());
+
+        let res_mute = service.execute(PlaybackCommand::ToggleMute);
+        assert!(res_mute.is_ok());
+
+        let snap = service.get_snapshot();
+        assert_eq!(snap.volume, 0.8);
+    }
+
+    #[test]
+    fn test_bridge_service_load_nonexistent_file_returns_error() {
+        let service = BridgeService::get_or_init();
+        let res = service.load_file("non_existent_file_12345.wav");
+        assert!(res.is_err());
     }
 }
