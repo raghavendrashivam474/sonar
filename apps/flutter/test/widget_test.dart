@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonar_app/src/rust/bridge/dto.dart';
@@ -18,7 +18,6 @@ void main() {
           ),
         ),
       );
-
       expect(find.text('No Track Loaded'), findsOneWidget);
       expect(find.text('00:00'), findsNWidgets(2));
 
@@ -141,11 +140,11 @@ void main() {
       );
 
       expect(find.text('Load Audio Source'), findsOneWidget);
-      expect(find.text('Sine Wave 440 Hz (WAV)'), findsOneWidget);
+      expect(find.text('Sample WAV'), findsOneWidget);
 
       // Tap fixture chip
-      await tester.tap(find.text('Sine Wave 440 Hz (WAV)'));
-      expect(loadedPath, equals('assets/audio/tone_440hz_sine.wav'));
+      await tester.tap(find.text('Sample WAV'));
+      expect(loadedPath, equals('assets/audio/sample.wav'));
     });
   });
 }

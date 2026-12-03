@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 class FileSelectorWidget extends StatefulWidget {
   final Future<void> Function(String path) onLoadFile;
@@ -19,16 +19,20 @@ class _FileSelectorWidgetState extends State<FileSelectorWidget> {
 
   final List<Map<String, String>> _fixtures = const [
     {
-      'label': 'Sine Wave 440 Hz (WAV)',
-      'path': 'assets/audio/tone_440hz_sine.wav',
+      'label': 'Sample WAV',
+      'path': 'assets/audio/sample.wav',
     },
     {
-      'label': 'Stereo FLAC Fixture',
-      'path': 'assets/audio/fixture_stereo.flac',
+      'label': 'Sample FLAC',
+      'path': 'assets/audio/sample.flac',
     },
     {
-      'label': '48 kHz WAV Fixture',
-      'path': 'assets/audio/fixture_48k.wav',
+      'label': 'Sample MP3',
+      'path': 'assets/audio/sample.mp3',
+    },
+    {
+      'label': 'Sample OGG',
+      'path': 'assets/audio/sample.ogg',
     },
   ];
 
