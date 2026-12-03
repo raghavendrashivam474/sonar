@@ -1,18 +1,18 @@
-# WP02: Bridge API Design & Implementation Report
+﻿# WP02: Bridge API Design & Implementation Report
 
 **Sprint**: SONAR-S6.0.3  
 **Work Package**: WP02 — Rust Bridge API  
-**Status**: Completed  
+**Status**: Completed & Verified  
 **Author**: Engine & Integration Team  
-**Date**: March 2025  
+**Date**: December 2026  
 
 ---
 
 ## 1. Architectural Objective
 
 The goal of WP02 is to expose the core SONAR audio engine capabilities to Flutter through a safe, performant, and thread-decoupled Foreign Function Interface (FFI) boundary, strictly adhering to:
-- `docs/architecture/contracts/APPLICATION-CONTRACT.md`
-- `docs/architecture/contracts/BRIDGE-CONTRACT.md`
+- `docs/architecture/APPLICATION-CONTRACT.md`
+- `docs/architecture/BRIDGE-CONTRACT.md`
 - Real-time audio safety invariants (Zero Raw PCM over FFI, real-time audio callback purity).
 
 ---
@@ -20,22 +20,23 @@ The goal of WP02 is to expose the core SONAR audio engine capabilities to Flutte
 ## 2. Bridge Architecture & Actor Pattern
 
 ### 2.1 Single Engine Instance Ownership (`BridgeService`)
-
-Per architectural mandate AC-10, the bridge layer maintains exactly **one** canonical `PlaybackController` instance. To enforce this, `BridgeService` implements an actor-like singleton pattern inside `src/bridge/service.rs`:
+Per architectural mandate AC-10, the bridge layer maintains exactly **one** canonical `PlaybackController` instance. To enforce this, `BridgeService` implements a dedicated coordinator actor thread inside `src/bridge/service.rs`:
 
 ```rust
 pub struct BridgeService {
-    controller: PlaybackController,
-    analyzer: SpectrumAnalyzer,
+    cmd_tx: Sender<BridgeMsg>,
+    spectrum_state: SpectrumState,
+    _actor_handle: Mutex<Option<JoinHandle<()>>>,
 }
 
-static BRIDGE_INSTANCE: OnceLock<Arc<Mutex<Option<BridgeService>>>> = OnceLock::new();
+static INSTANCE: OnceLock<Arc<BridgeService>> = OnceLock::new();
 
 ```
 
-* **Thread-Safe Access:** Any Dart thread invoking bridge functions accesses the coordinator via `BridgeService::get_or_init()`.
-* **Resource Ownership:** `BridgeService` exclusively owns the `PlaybackController` and a dedicated `SpectrumAnalyzer`.
-* **Lifecycle Management:** If the CPAL audio stream fails or device is unplugged, error states are captured and converted into friendly strings or snapshot error statuses without panicking across FFI.
+* **Thread-Safe Access**: Any Dart thread invoking bridge functions accesses the coordinator via `BridgeService::get_or_init()`.
+* **Zero Mutex Contention**: The `PlaybackController` lives exclusively inside `run_actor_loop`, receiving strongly typed messages over an `mpsc::channel`.
+* **Resource Ownership**: The actor loop exclusively owns the `PlaybackController` and sends mono downmixed frames to the `SpectrumAnalyzer`.
+* **Lifecycle Management**: Audio stream transitions and device lifecycle events are updated at ~50 Hz (`update_lifecycle()`), capturing errors cleanly without panicking across FFI.
 
 ### 2.2 Public Bridge API Functions (`src/bridge/api.rs`)
 
@@ -52,7 +53,7 @@ static BRIDGE_INSTANCE: OnceLock<Arc<Mutex<Option<BridgeService>>>> = OnceLock::
 | `bridge_toggle_mute()` | `() -> Result<(), String>` | Async | Toggles output mute |
 | `bridge_get_snapshot()` | `() -> PlaybackSnapshotDto` | `#[frb(sync)]` | Non-blocking telemetry query |
 | `bridge_get_visualizer_frame()` | `() -> VisualizerFrameDto` | `#[frb(sync)]` | Non-blocking 24-bin spectrum query |
-| `bridge_shutdown()` | `() -> Result<(), String>` | Async | Stops playback, releases stream and device |
+| `bridge_shutdown()` | `() -> Result<(), String>` | Async | Stops playback, releases stream and actor loop |
 
 ---
 
@@ -62,9 +63,9 @@ static BRIDGE_INSTANCE: OnceLock<Arc<Mutex<Option<BridgeService>>>> = OnceLock::
 
 The existing CPAL real-time audio callback in `src/output/stream.rs` runs on a high-priority OS audio thread:
 
-* **Zero Allocations:** No heap allocations occur inside the render loop.
-* **Zero Blocking:** The callback communicates with the pipeline strictly via lock-free SPSC ring buffers (`RingBufferReader`).
-* **Zero FFI / Zero Flutter Calls:** Flutter and FRB run on separate UI and worker threads. No FFI code, no Dart runtime calls, and no mutex synchronization are ever invoked inside the CPAL callback.
+* **Zero Allocations**: No heap allocations occur inside the render loop.
+* **Zero Blocking**: The callback communicates with the pipeline strictly via lock-free SPSC ring buffers (`RingBufferReader`).
+* **Zero FFI / Zero Flutter Calls**: Flutter and FRB run on separate UI and worker threads. No FFI code, no Dart runtime calls, and no mutex synchronization are ever invoked inside the CPAL callback.
 
 ### 3.2 Zero Raw PCM over FFI
 
@@ -78,12 +79,12 @@ In accordance with AC-02, raw decoded PCM samples never cross the FFI boundary:
 
 ## 4. Verification and Acceptance Criteria Traceability
 
-* **AC-07 (Bridge Library Compilation):** Passes clean compilation under both `--features flutter` and default core-only modes.
-* **AC-08 (Bridge Export Invariants):** Public functions defined in `src/bridge/api.rs`, exported via `frb_generated.rs`.
-* **AC-09 (Bridge Safety Invariants):** All panics caught or avoided; `Result`s returned across boundary.
-* **AC-10 (Single Playback Controller):** Guaranteed by `OnceLock<Arc<Mutex<Option<BridgeService>>>>`.
-* **AC-11 (Bridge Logging):** Handled safely through standard logging mechanisms.
-* **AC-12 (Graceful Bridge Teardown):** `bridge_shutdown()` safely drops the controller, closing active streams.
-* **AC-24 (Zero Raw PCM over FFI):** Confirmed; spectrum frames contain only 24 normalized floats.
+* **AC-07 (Bridge Library Compilation)**: Clean compilation under `--features flutter` and default core-only modes.
+* **AC-08 (Bridge Export Invariants)**: Public functions defined in `src/bridge/api.rs`, exported via `frb_generated.rs`.
+* **AC-09 (Bridge Safety Invariants)**: All panics caught or avoided; `Result`s returned across boundary.
+* **AC-10 (Single Playback Controller)**: Guaranteed by singleton `BridgeService` actor.
+* **AC-11 (Bridge Logging)**: Handled safely through standard logging mechanisms.
+* **AC-12 (Graceful Bridge Teardown)**: `bridge_shutdown()` drops controller and terminates worker threads.
+* **AC-24 (Zero Raw PCM over FFI)**: Confirmed; visualizer frames strictly convey 24 normalized bins.
 
 ```
