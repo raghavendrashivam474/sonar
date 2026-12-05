@@ -1,4 +1,4 @@
-//! # SONAR — Container Probing & Audio Track Identification
+﻿//! # SONAR — Container Probing & Audio Track Identification
 //!
 //! Probes media streams using Symphonia, applies SONAR's deterministic track
 //! selection policy, validates stream parameters, and extracts optional
@@ -309,5 +309,65 @@ fn map_probe_error(err: SymphoniaError, file_path: &str) -> DecoderError {
         SymphoniaError::SeekError(_) | SymphoniaError::LimitError(_) => {
             DecoderError::InvalidStreamParameters(format!("{file_path}: {err}"))
         }
+    }
+}
+#[cfg(test)]
+mod tag_audit_tests {
+    //! Empirical audit of Symphonia tag exposure at probe time (S6.3.2 investigation).
+    //! Test-only addition: no public AudioTags or decoder contract changes.
+    use super::*;
+    use std::path::PathBuf;
+
+    fn dump_fixture_tags(file_name: &str) {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(file_name);
+        assert!(path.exists(), "fixture missing: {}", path.display());
+        let opened = open_audio_source(&path).expect("fixture should open");
+        let mut probed = get_probe()
+            .format(
+                &opened.hint,
+                opened.stream,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            )
+            .expect("fixture should probe");
+        println!("=== {file_name} (probe-time tag exposure) ===");
+        let mut tag_count = 0usize;
+        if let Some(pre_meta) = probed.metadata.get() {
+            if let Some(rev) = pre_meta.current() {
+                for tag in rev.tags() {
+                    println!(
+                        "  [pre-container] std_key={:?} value={:?}",
+                        tag.std_key, tag.value
+                    );
+                    tag_count += 1;
+                }
+            }
+        }
+        let container_meta = probed.format.metadata();
+        if let Some(rev) = container_meta.current() {
+            for tag in rev.tags() {
+                println!(
+                    "  [container] std_key={:?} value={:?}",
+                    tag.std_key, tag.value
+                );
+                tag_count += 1;
+            }
+        }
+        if tag_count == 0 {
+            println!("  (no tags exposed at probe time)");
+        } else {
+            println!("  total tags exposed at probe time: {tag_count}");
+        }
+    }
+
+    #[test]
+    fn test_audit_fixture_tag_exposure() {
+        dump_fixture_tags("sample.wav");
+        dump_fixture_tags("sample.flac");
+        dump_fixture_tags("sample.mp3");
+        dump_fixture_tags("sample.ogg");
     }
 }
