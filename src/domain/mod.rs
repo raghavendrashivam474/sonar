@@ -7,6 +7,7 @@ pub mod album;
 pub mod artist;
 pub mod errors;
 pub mod identifiers;
+pub mod playback;
 pub mod playlist;
 pub mod track;
 
@@ -14,5 +15,6 @@ pub use album::Album;
 pub use artist::Artist;
 pub use errors::{DomainError, PlaybackDomainError, QueueError, ValidationError};
 pub use identifiers::{AlbumId, ArtistId, PlaylistId, QueueEntryId, TrackId};
+pub use playback::{PlaybackContext, PlaybackDomainState, PlaybackTransitionEvent};
 pub use playlist::Playlist;
 pub use track::{Track, TrackSource};
