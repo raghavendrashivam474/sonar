@@ -1,15 +1,18 @@
-//! # SONAR — Bridge Coordinator & Actor Service
+﻿//! # SONAR — Bridge Coordinator & Actor Service
 //!
 //! Manages the lifecycle of a dedicated actor thread that exclusively owns
 //! the single [PlaybackCoordinator] instance and [SpectrumAnalyzer].
 //! All commands and state requests from FRB are marshaled over a channel,
 //! ensuring absolute real-time thread safety and zero multi-controller conflicts.
 
-use crate::application::PlaybackCoordinator;
-use crate::bridge::dto::{PlaybackSnapshotDto, QueueSnapshotDto, VisualizerFrameDto};
+use crate::application::{LibraryService, PlaybackCoordinator};
+use crate::bridge::dto::{
+    LibraryAlbumDto, LibraryArtistDto, LibraryScanResultDto, LibrarySnapshotDto, LibraryTrackDto,
+    PlaybackSnapshotDto, QueueSnapshotDto, VisualizerFrameDto,
+};
 use crate::decoder::inspect_file;
-use crate::domain::identifiers::QueueEntryId;
-use crate::domain::Track;
+use crate::domain::identifiers::{AlbumId, ArtistId, QueueEntryId, TrackId};
+use crate::domain::{Album, Artist, Track};
 use crate::playback::{PlaybackCommand, PlaybackController, PlaybackDataSource};
 use crate::visualization::{SpectrumAnalyzer, SpectrumState};
 use std::path::PathBuf;
@@ -48,6 +51,22 @@ enum BridgeMsg {
     ClearQueue {
         resp: Sender<Result<QueueSnapshotDto, String>>,
     },
+    PlayTrack {
+        track: Track,
+        resp: Sender<Result<PlaybackSnapshotDto, String>>,
+    },
+    PlayAlbum {
+        tracks: Vec<Track>,
+        resp: Sender<Result<PlaybackSnapshotDto, String>>,
+    },
+    AddTrackToQueue {
+        track: Track,
+        resp: Sender<Result<QueueSnapshotDto, String>>,
+    },
+    AddAlbumToQueue {
+        tracks: Vec<Track>,
+        resp: Sender<Result<QueueSnapshotDto, String>>,
+    },
     GetSnapshot {
         resp: Sender<PlaybackSnapshotDto>,
     },
@@ -63,6 +82,7 @@ enum BridgeMsg {
 pub struct BridgeService {
     cmd_tx: Sender<BridgeMsg>,
     spectrum_state: SpectrumState,
+    library: LibraryService,
     _actor_handle: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -95,6 +115,7 @@ impl BridgeService {
         Self {
             cmd_tx,
             spectrum_state,
+            library: LibraryService::new(),
             _actor_handle: Mutex::new(Some(handle)),
         }
     }
@@ -247,6 +268,175 @@ impl BridgeService {
         VisualizerFrameDto::from_bars(&bars)
     }
 
+    // ------------------------------------------------------------------------
+    // Library Operations
+    // ------------------------------------------------------------------------
+
+    /// Scans a directory, extracts metadata, and updates the in-memory library index.
+    pub fn scan_directory(&self, path: &str) -> Result<LibraryScanResultDto, String> {
+        let p = std::path::Path::new(path);
+        let summary = self.library.scan_directory(p).map_err(|e| e.to_string())?;
+        Ok(LibraryScanResultDto::from(summary))
+    }
+
+    /// Returns the counts of tracks, albums, and artists in the library.
+    pub fn get_library_snapshot(&self) -> LibrarySnapshotDto {
+        LibrarySnapshotDto {
+            total_tracks: self.library.track_count(),
+            total_albums: self.library.album_count(),
+            total_artists: self.library.artist_count(),
+        }
+    }
+
+    /// Returns all indexed tracks.
+    pub fn get_library_tracks(&self) -> Vec<LibraryTrackDto> {
+        self.library
+            .tracks()
+            .iter()
+            .map(|t| map_track_dto(t, &self.library))
+            .collect()
+    }
+
+    /// Returns all indexed artists.
+    pub fn get_library_artists(&self) -> Vec<LibraryArtistDto> {
+        self.library
+            .artists()
+            .iter()
+            .map(|a| map_artist_dto(a, &self.library))
+            .collect()
+    }
+
+    /// Returns all indexed albums.
+    pub fn get_library_albums(&self) -> Vec<LibraryAlbumDto> {
+        self.library
+            .albums()
+            .iter()
+            .map(|a| map_album_dto(a, &self.library))
+            .collect()
+    }
+
+    /// Returns all tracks associated with a specific artist.
+    pub fn get_tracks_by_artist(&self, artist_id: &str) -> Result<Vec<LibraryTrackDto>, String> {
+        let art_id = ArtistId::new(artist_id).map_err(|e| e.to_string())?;
+        Ok(self
+            .library
+            .tracks_by_artist(&art_id)
+            .iter()
+            .map(|t| map_track_dto(t, &self.library))
+            .collect())
+    }
+
+    /// Returns all tracks in an album, sorted in natural track number order.
+    pub fn get_tracks_by_album(&self, album_id: &str) -> Result<Vec<LibraryTrackDto>, String> {
+        let alb_id = AlbumId::new(album_id).map_err(|e| e.to_string())?;
+        Ok(self
+            .library
+            .tracks_by_album(&alb_id)
+            .iter()
+            .map(|t| map_track_dto(t, &self.library))
+            .collect())
+    }
+
+    /// Returns all albums associated with a specific artist.
+    pub fn get_albums_by_artist(&self, artist_id: &str) -> Result<Vec<LibraryAlbumDto>, String> {
+        let art_id = ArtistId::new(artist_id).map_err(|e| e.to_string())?;
+        Ok(self
+            .library
+            .albums_by_artist(&art_id)
+            .iter()
+            .map(|a| map_album_dto(a, &self.library))
+            .collect())
+    }
+
+    /// Searches tracks, albums, and artists with deterministic ranking.
+    pub fn search_library(&self, query: &str) -> Vec<LibraryTrackDto> {
+        self.library
+            .search(query)
+            .iter()
+            .map(|t| map_track_dto(t, &self.library))
+            .collect()
+    }
+
+    /// Plays a single library track immediately, replacing queue contents.
+    pub fn play_track(&self, track_id: &str) -> Result<PlaybackSnapshotDto, String> {
+        let trk_id = TrackId::new(track_id).map_err(|e| e.to_string())?;
+        let track = self
+            .library
+            .track(&trk_id)
+            .ok_or_else(|| format!("Track not found in library: {track_id}"))?;
+
+        let (resp_tx, resp_rx) = mpsc::channel();
+        self.cmd_tx
+            .send(BridgeMsg::PlayTrack {
+                track,
+                resp: resp_tx,
+            })
+            .map_err(|e| format!("Failed to dispatch PlayTrack: {e}"))?;
+        resp_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|e| format!("Bridge actor timed out playing track: {e}"))?
+    }
+
+    /// Plays an entire album immediately, populating the queue with its tracks.
+    pub fn play_album(&self, album_id: &str) -> Result<PlaybackSnapshotDto, String> {
+        let alb_id = AlbumId::new(album_id).map_err(|e| e.to_string())?;
+        let tracks = self.library.tracks_by_album(&alb_id);
+        if tracks.is_empty() {
+            return Err(format!("No tracks found in album: {album_id}"));
+        }
+
+        let (resp_tx, resp_rx) = mpsc::channel();
+        self.cmd_tx
+            .send(BridgeMsg::PlayAlbum {
+                tracks,
+                resp: resp_tx,
+            })
+            .map_err(|e| format!("Failed to dispatch PlayAlbum: {e}"))?;
+        resp_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|e| format!("Bridge actor timed out playing album: {e}"))?
+    }
+
+    /// Appends a library track to the current queue without interrupting playback.
+    pub fn add_track_to_queue(&self, track_id: &str) -> Result<QueueSnapshotDto, String> {
+        let trk_id = TrackId::new(track_id).map_err(|e| e.to_string())?;
+        let track = self
+            .library
+            .track(&trk_id)
+            .ok_or_else(|| format!("Track not found in library: {track_id}"))?;
+
+        let (resp_tx, resp_rx) = mpsc::channel();
+        self.cmd_tx
+            .send(BridgeMsg::AddTrackToQueue {
+                track,
+                resp: resp_tx,
+            })
+            .map_err(|e| format!("Failed to dispatch AddTrackToQueue: {e}"))?;
+        resp_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|e| format!("Bridge actor timed out adding track to queue: {e}"))?
+    }
+
+    /// Appends all tracks in an album to the queue without interrupting playback.
+    pub fn add_album_to_queue(&self, album_id: &str) -> Result<QueueSnapshotDto, String> {
+        let alb_id = AlbumId::new(album_id).map_err(|e| e.to_string())?;
+        let tracks = self.library.tracks_by_album(&alb_id);
+        if tracks.is_empty() {
+            return Err(format!("No tracks found in album: {album_id}"));
+        }
+
+        let (resp_tx, resp_rx) = mpsc::channel();
+        self.cmd_tx
+            .send(BridgeMsg::AddAlbumToQueue {
+                tracks,
+                resp: resp_tx,
+            })
+            .map_err(|e| format!("Failed to dispatch AddAlbumToQueue: {e}"))?;
+        resp_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|e| format!("Bridge actor timed out adding album to queue: {e}"))?
+    }
+
     /// Gracefully terminates the coordinator actor and audio engine.
     pub fn shutdown(&self) -> Result<(), String> {
         let (resp_tx, resp_rx) = mpsc::channel();
@@ -335,6 +525,45 @@ fn run_actor_loop(cmd_rx: Receiver<BridgeMsg>, mono_tx: SyncSender<Vec<f32>>) {
                 coordinator.clear_queue();
                 let _ = resp.send(Ok(map_queue_snapshot(&coordinator.queue_snapshot())));
             }
+            Ok(BridgeMsg::PlayTrack { track, resp }) => {
+                let res = (|| {
+                    coordinator.clear_queue();
+                    let entry_id = coordinator.push_track(track);
+                    coordinator
+                        .play_entry(&entry_id)
+                        .map_err(|e| e.to_string())?;
+                    Ok(PlaybackSnapshotDto::from_snapshot(
+                        &coordinator.playback_snapshot(),
+                    ))
+                })();
+                let _ = resp.send(res);
+            }
+            Ok(BridgeMsg::PlayAlbum { tracks, resp }) => {
+                let res = (|| {
+                    if tracks.is_empty() {
+                        return Err("No tracks in album".to_string());
+                    }
+                    coordinator.clear_queue();
+                    let entry_ids = coordinator.extend_tracks(tracks);
+                    if let Some(first_id) = entry_ids.first() {
+                        coordinator
+                            .play_entry(first_id)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    Ok(PlaybackSnapshotDto::from_snapshot(
+                        &coordinator.playback_snapshot(),
+                    ))
+                })();
+                let _ = resp.send(res);
+            }
+            Ok(BridgeMsg::AddTrackToQueue { track, resp }) => {
+                coordinator.push_track(track);
+                let _ = resp.send(Ok(map_queue_snapshot(&coordinator.queue_snapshot())));
+            }
+            Ok(BridgeMsg::AddAlbumToQueue { tracks, resp }) => {
+                coordinator.extend_tracks(tracks);
+                let _ = resp.send(Ok(map_queue_snapshot(&coordinator.queue_snapshot())));
+            }
             Ok(BridgeMsg::GetSnapshot { resp }) => {
                 coordinator.update_lifecycle();
                 let snap = PlaybackSnapshotDto::from_snapshot(&coordinator.playback_snapshot());
@@ -384,6 +613,69 @@ fn map_queue_snapshot(snap: &crate::application::QueueSnapshot) -> QueueSnapshot
         can_advance: snap.can_advance,
         can_retreat: snap.can_retreat,
         total_tracks: snap.total_tracks,
+    }
+}
+
+fn map_track_dto(track: &Track, library: &LibraryService) -> LibraryTrackDto {
+    let artist_names: Vec<String> = track
+        .artists
+        .iter()
+        .filter_map(|id| library.artist(id).map(|a| a.name))
+        .collect();
+    let artist_str = if artist_names.is_empty() {
+        "Unknown Artist".to_string()
+    } else {
+        artist_names.join(", ")
+    };
+    let album_title = track
+        .album
+        .as_ref()
+        .and_then(|id| library.album(id).map(|a| a.title));
+    LibraryTrackDto {
+        id: track.id.to_string(),
+        title: track.title.clone(),
+        artist: artist_str,
+        artist_ids: track.artists.iter().map(|a| a.to_string()).collect(),
+        album: album_title,
+        album_id: track.album.as_ref().map(|a| a.to_string()),
+        duration_ms: track.duration.map(|d| d.as_millis() as u64).unwrap_or(0),
+        track_number: track.track_number,
+        disc_number: track.disc_number,
+        uri: track.source.uri().to_string(),
+    }
+}
+
+fn map_album_dto(album: &Album, library: &LibraryService) -> LibraryAlbumDto {
+    let artist_names: Vec<String> = album
+        .artists
+        .iter()
+        .filter_map(|id| library.artist(id).map(|a| a.name))
+        .collect();
+    let artist_str = if artist_names.is_empty() {
+        "Unknown Artist".to_string()
+    } else {
+        artist_names.join(", ")
+    };
+    let track_count = library.tracks_by_album(&album.id).len();
+    LibraryAlbumDto {
+        id: album.id.to_string(),
+        title: album.title.clone(),
+        artist: artist_str,
+        artist_ids: album.artists.iter().map(|a| a.to_string()).collect(),
+        release_year: album.release_year,
+        artwork_uri: album.artwork_uri.clone(),
+        track_count,
+    }
+}
+
+fn map_artist_dto(artist: &Artist, library: &LibraryService) -> LibraryArtistDto {
+    let album_count = library.albums_by_artist(&artist.id).len();
+    let track_count = library.tracks_by_artist(&artist.id).len();
+    LibraryArtistDto {
+        id: artist.id.to_string(),
+        name: artist.name.clone(),
+        album_count,
+        track_count,
     }
 }
 

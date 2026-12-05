@@ -29,6 +29,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackDto dco_decode_box_autoadd_track_dto(dynamic raw);
 
   @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
@@ -36,6 +39,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_32(dynamic raw);
+
+  @protected
+  LibraryAlbumDto dco_decode_library_album_dto(dynamic raw);
+
+  @protected
+  LibraryArtistDto dco_decode_library_artist_dto(dynamic raw);
+
+  @protected
+  LibraryScanResultDto dco_decode_library_scan_result_dto(dynamic raw);
+
+  @protected
+  LibrarySnapshotDto dco_decode_library_snapshot_dto(dynamic raw);
+
+  @protected
+  LibraryTrackDto dco_decode_library_track_dto(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<LibraryAlbumDto> dco_decode_list_library_album_dto(dynamic raw);
+
+  @protected
+  List<LibraryArtistDto> dco_decode_list_library_artist_dto(dynamic raw);
+
+  @protected
+  List<LibraryTrackDto> dco_decode_list_library_track_dto(dynamic raw);
 
   @protected
   Float32List dco_decode_list_prim_f_32_strict(dynamic raw);
@@ -51,6 +81,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackDto? dco_decode_opt_box_autoadd_track_dto(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
@@ -69,6 +102,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackDto dco_decode_track_dto(dynamic raw);
+
+  @protected
+  int dco_decode_u_32(dynamic raw);
 
   @protected
   BigInt dco_decode_u_64(dynamic raw);
@@ -95,6 +131,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackDto sse_decode_box_autoadd_track_dto(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
@@ -102,6 +141,43 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
+
+  @protected
+  LibraryAlbumDto sse_decode_library_album_dto(SseDeserializer deserializer);
+
+  @protected
+  LibraryArtistDto sse_decode_library_artist_dto(SseDeserializer deserializer);
+
+  @protected
+  LibraryScanResultDto sse_decode_library_scan_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibrarySnapshotDto sse_decode_library_snapshot_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibraryTrackDto sse_decode_library_track_dto(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<LibraryAlbumDto> sse_decode_list_library_album_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibraryArtistDto> sse_decode_list_library_artist_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibraryTrackDto> sse_decode_list_library_track_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Float32List sse_decode_list_prim_f_32_strict(SseDeserializer deserializer);
@@ -119,6 +195,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackDto? sse_decode_opt_box_autoadd_track_dto(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
@@ -139,6 +218,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackDto sse_decode_track_dto(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_u_64(SseDeserializer deserializer);
@@ -173,6 +255,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
 
   @protected
@@ -180,6 +265,57 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_album_dto(
+    LibraryAlbumDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_artist_dto(
+    LibraryArtistDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_scan_result_dto(
+    LibraryScanResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_snapshot_dto(
+    LibrarySnapshotDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_track_dto(
+    LibraryTrackDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_library_album_dto(
+    List<LibraryAlbumDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_library_artist_dto(
+    List<LibraryArtistDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_library_track_dto(
+    List<LibraryTrackDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_f_32_strict(
@@ -209,6 +345,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
 
   @protected
@@ -231,6 +370,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_track_dto(TrackDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_64(BigInt self, SseSerializer serializer);

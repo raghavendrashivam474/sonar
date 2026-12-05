@@ -1,4 +1,4 @@
-//! # SONAR — Cross-Language Data Transfer Objects (DTOs)
+﻿//! # SONAR — Cross-Language Data Transfer Objects (DTOs)
 //!
 //! Strongly-typed, owned value types crossing the Flutter Rust Bridge boundary.
 //! Designed in strict conformance with `docs/architecture/DTO-SPECIFICATION.md`.
@@ -214,6 +214,119 @@ impl VisualizerFrameDto {
         Self {
             magnitudes: vec![0.0; 24],
             timestamp_ms: 0,
+        }
+    }
+}
+
+/// Detailed track representation for library browsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryTrackDto {
+    /// Unique track identifier.
+    pub id: String,
+    /// Track display title.
+    pub title: String,
+    /// Comma-separated credited artist names, or "Unknown Artist".
+    pub artist: String,
+    /// Artist domain identifiers.
+    pub artist_ids: Vec<String>,
+    /// Associated album title, if any.
+    pub album: Option<String>,
+    /// Associated album identifier, if any.
+    pub album_id: Option<String>,
+    /// Duration in milliseconds.
+    pub duration_ms: u64,
+    /// Position within album or release, if known.
+    pub track_number: Option<u32>,
+    /// Disc number within multi-disc release, if known.
+    pub disc_number: Option<u32>,
+    /// File path or source URI.
+    pub uri: String,
+}
+
+/// Detailed album representation for library browsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryAlbumDto {
+    /// Unique album domain identifier.
+    pub id: String,
+    /// Album display title.
+    pub title: String,
+    /// Comma-separated credited artist names, or "Unknown Artist".
+    pub artist: String,
+    /// Artist domain identifiers.
+    pub artist_ids: Vec<String>,
+    /// Release year, if known.
+    pub release_year: Option<u32>,
+    /// Artwork URI or path, if available.
+    pub artwork_uri: Option<String>,
+    /// Total number of tracks in album.
+    pub track_count: usize,
+}
+
+/// Detailed artist representation for library browsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryArtistDto {
+    /// Unique artist domain identifier.
+    pub id: String,
+    /// Artist display name.
+    pub name: String,
+    /// Total albums credited to this artist.
+    pub album_count: usize,
+    /// Total tracks credited to this artist.
+    pub track_count: usize,
+}
+
+/// Point-in-time summary of total entities in the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibrarySnapshotDto {
+    /// Total indexed tracks.
+    pub total_tracks: usize,
+    /// Total indexed albums.
+    pub total_albums: usize,
+    /// Total indexed artists.
+    pub total_artists: usize,
+}
+
+/// Metrics summary from a directory scan and reconciliation operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryScanResultDto {
+    /// Normalized root path scanned.
+    pub scanned_root: String,
+    /// Supported audio files discovered on disk.
+    pub files_discovered: usize,
+    /// Audio files whose metadata was successfully extracted.
+    pub files_extracted: usize,
+    /// Audio files that failed metadata extraction.
+    pub extraction_failures: usize,
+    /// New tracks added to library.
+    pub tracks_added: usize,
+    /// Existing tracks updated with fresh metadata.
+    pub tracks_updated: usize,
+    /// Tracks removed because their files no longer exist.
+    pub tracks_removed: usize,
+    /// Total tracks in library after reconciliation.
+    pub total_tracks: usize,
+    /// Total albums in library after reconciliation.
+    pub total_albums: usize,
+    /// Total artists in library after reconciliation.
+    pub total_artists: usize,
+    /// Total elapsed wall-clock time in milliseconds.
+    pub duration_ms: u64,
+}
+
+impl From<crate::application::LibraryScanSummary> for LibraryScanResultDto {
+    fn from(s: crate::application::LibraryScanSummary) -> Self {
+        Self {
+            scanned_root: s.scanned_root,
+            files_discovered: s.files_discovered,
+            files_extracted: s.files_extracted,
+            extraction_failures: s.extraction_failures,
+            tracks_added: s.tracks_added,
+            tracks_updated: s.tracks_updated,
+            tracks_removed: s.tracks_removed,
+            total_tracks: s.total_tracks,
+            total_albums: s.total_albums,
+            total_artists: s.total_artists,
+            duration_ms: s.duration_ms,
         }
     }
 }
