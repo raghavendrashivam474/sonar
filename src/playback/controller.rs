@@ -163,8 +163,12 @@ impl PlaybackController {
                 .map_err(|e| e.to_string())?
         } else {
             Box::new(
-                CpalAudioSink::open_default(&requested_format, consumer, Arc::clone(&self.controls))
-                    .map_err(|e| e.to_string())?,
+                CpalAudioSink::open_default(
+                    &requested_format,
+                    consumer,
+                    Arc::clone(&self.controls),
+                )
+                .map_err(|e| e.to_string())?,
             )
         };
 
