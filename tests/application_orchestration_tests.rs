@@ -1,4 +1,4 @@
-//! # SONAR — Application Playback Orchestration Integration Tests (S6.2)
+﻿//! # SONAR — Application Playback Orchestration Integration Tests (S6.2)
 //!
 //! Validates end-to-end orchestration across Domain Queue, PlaybackContext,
 //! and PlaybackController execution:
@@ -92,9 +92,8 @@ fn make_test_track(id: &str, title: &str, path: &str) -> Track {
 
 #[test]
 fn test_orchestration_queue_population_and_duplicate_identity() {
-    let controller = PlaybackController::new(0.8);
+    let controller = PlaybackController::new_mock(0.8);
     let mut coord = PlaybackCoordinator::new(controller);
-
     let t1 = make_test_track(
         "trk-01",
         "Daft Punk - Aerodynamic",
@@ -105,7 +104,6 @@ fn test_orchestration_queue_population_and_duplicate_identity() {
 
     // Identity rule: distinct QueueEntryIds despite identical TrackId
     assert_ne!(q1, q2);
-
     let snap = coord.queue_snapshot();
     assert_eq!(snap.total_tracks, 2);
     assert_eq!(snap.entries[0].id, q1);
@@ -116,15 +114,13 @@ fn test_orchestration_queue_population_and_duplicate_identity() {
 
 #[test]
 fn test_orchestration_custom_load_and_playback_transitions() {
-    let controller = PlaybackController::new(0.8);
+    let controller = PlaybackController::new_mock(0.8);
     let mut coord = PlaybackCoordinator::new(controller);
-
     let t1 = make_test_track("trk-01", "Track 1", "dummy1.wav");
     let q1 = coord.push_track(t1);
 
     let decoder = create_dummy_decoder("dummy1.wav", 1.0);
     let sink = Box::new(MockAudioSink::new(PcmFormat::new(44100, 2), 0.8));
-
     coord
         .load_custom_entry(&q1, decoder, sink)
         .expect("Custom load succeeds");
@@ -163,12 +159,10 @@ fn test_orchestration_custom_load_and_playback_transitions() {
 
 #[test]
 fn test_orchestration_navigation_boundaries_no_wraparound() {
-    let controller = PlaybackController::new(0.8);
+    let controller = PlaybackController::new_mock(0.8);
     let mut coord = PlaybackCoordinator::new(controller);
-
     let t1 = make_test_track("trk-01", "Track 1", "tests/fixtures/sample.wav");
     let t2 = make_test_track("trk-02", "Track 2", "tests/fixtures/sample.flac");
-
     let q1 = coord.push_track(t1);
     let _q2 = coord.push_track(t2);
 
@@ -196,12 +190,10 @@ fn test_orchestration_navigation_boundaries_no_wraparound() {
 
 #[test]
 fn test_orchestration_automatic_advancement_on_stream_drain() {
-    let controller = PlaybackController::new(0.8);
+    let controller = PlaybackController::new_mock(0.8);
     let mut coord = PlaybackCoordinator::new(controller);
-
     let t1 = make_test_track("trk-01", "Track 1", "tests/fixtures/sample.wav");
     let t2 = make_test_track("trk-02", "Track 2", "tests/fixtures/sample.flac");
-
     let q1 = coord.push_track(t1);
     let q2 = coord.push_track(t2);
 
@@ -226,12 +218,10 @@ fn test_orchestration_automatic_advancement_on_stream_drain() {
 
 #[test]
 fn test_orchestration_remove_active_entry_and_clear_queue() {
-    let controller = PlaybackController::new(0.8);
+    let controller = PlaybackController::new_mock(0.8);
     let mut coord = PlaybackCoordinator::new(controller);
-
     let t1 = make_test_track("trk-01", "Track 1", "tests/fixtures/sample.wav");
     let t2 = make_test_track("trk-02", "Track 2", "tests/fixtures/sample.flac");
-
     let q1 = coord.push_track(t1);
     let q2 = coord.push_track(t2);
 

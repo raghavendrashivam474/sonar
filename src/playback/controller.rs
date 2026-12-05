@@ -1,11 +1,13 @@
-﻿//! # SONAR — Playback Controller & Data Source Contract
+//! # SONAR — Playback Controller & Data Source Contract
 //!
 //! Orchestrates the decoder worker, audio sink, and real-time playback state machine.
 
-use crate::decoder::AudioFileMetadata;
-use crate::output::stream::{AudioSink, CpalAudioSink, SharedAudioControls};
+use crate::decoder::{AudioFileMetadata, PcmFormat};
+use crate::output::error::OutputError;
+use crate::output::stream::{AudioSink, CpalAudioSink, MockAudioSink, SharedAudioControls};
 use crate::pipeline::ring_buffer::{
-    capacity_for_duration, new_spsc_buffer, RingBufferMonitor, DEFAULT_BUFFER_DURATION_MS,
+    capacity_for_duration, new_spsc_buffer, PcmConsumer, RingBufferMonitor,
+    DEFAULT_BUFFER_DURATION_MS,
 };
 use crate::playback::command::PlaybackCommand;
 use crate::playback::state::{PlaybackSnapshot, PlaybackState};
@@ -15,10 +17,22 @@ use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Factory closure signature for injecting custom audio sinks (e.g. for deterministic CI testing).
+pub type AudioSinkFactory = Arc<
+    dyn Fn(
+            &PcmFormat,
+            PcmConsumer,
+            Arc<SharedAudioControls>,
+        ) -> Result<Box<dyn AudioSink>, OutputError>
+        + Send
+        + Sync,
+>;
+
 /// Trait abstracting playback state queries and command execution for the UI.
 pub trait PlaybackDataSource: Send {
     /// Returns a non-blocking snapshot of current playback metrics.
     fn snapshot(&self) -> PlaybackSnapshot;
+
     /// Dispatches a playback command.
     fn execute(&mut self, cmd: PlaybackCommand) -> Result<(), String>;
 }
@@ -35,10 +49,11 @@ pub struct PlaybackController {
     controls: Arc<SharedAudioControls>,
     mono_analysis_tx: Option<SyncSender<Vec<f32>>>,
     rendered_frames: u64,
+    sink_factory: Option<AudioSinkFactory>,
 }
 
 impl PlaybackController {
-    /// Creates a new [`PlaybackController`] with initial volume (`0.0..=1.0`).
+    /// Creates a new [`PlaybackController`] with initial volume (`0.0..=1.0`) using the default CPAL audio output device.
     #[must_use]
     pub fn new(initial_volume: f32) -> Self {
         Self {
@@ -51,6 +66,37 @@ impl PlaybackController {
             controls: Arc::new(SharedAudioControls::new(initial_volume)),
             mono_analysis_tx: None,
             rendered_frames: 0,
+            sink_factory: None,
+        }
+    }
+
+    /// Creates a new [`PlaybackController`] with a deterministic consuming mock audio sink for headless CI testing.
+    #[must_use]
+    pub fn new_mock(initial_volume: f32) -> Self {
+        let factory: AudioSinkFactory = Arc::new(|format, consumer, controls| {
+            Ok(Box::new(MockAudioSink::with_consumer(
+                format.clone(),
+                controls.volume(),
+                consumer,
+            )))
+        });
+        Self::with_sink_factory(initial_volume, factory)
+    }
+
+    /// Creates a new [`PlaybackController`] with a custom sink factory for explicit dependency injection.
+    #[must_use]
+    pub fn with_sink_factory(initial_volume: f32, sink_factory: AudioSinkFactory) -> Self {
+        Self {
+            state: PlaybackState::Empty,
+            current_path: None,
+            metadata: None,
+            worker: None,
+            sink: None,
+            monitor: None,
+            controls: Arc::new(SharedAudioControls::new(initial_volume)),
+            mono_analysis_tx: None,
+            rendered_frames: 0,
+            sink_factory: Some(sink_factory),
         }
     }
 
@@ -92,7 +138,6 @@ impl PlaybackController {
         self.monitor = Some(monitor);
         self.rendered_frames = 0;
         self.state = PlaybackState::Ready;
-
         Ok(())
     }
 
@@ -113,9 +158,15 @@ impl PlaybackController {
         );
         let (producer, consumer, monitor) = new_spsc_buffer(cap);
 
-        let sink =
-            CpalAudioSink::open_default(&requested_format, consumer, Arc::clone(&self.controls))
-                .map_err(|e| e.to_string())?;
+        let sink: Box<dyn AudioSink> = if let Some(ref factory) = self.sink_factory {
+            factory(&requested_format, consumer, Arc::clone(&self.controls))
+                .map_err(|e| e.to_string())?
+        } else {
+            Box::new(
+                CpalAudioSink::open_default(&requested_format, consumer, Arc::clone(&self.controls))
+                    .map_err(|e| e.to_string())?,
+            )
+        };
 
         let output_fmt = sink.output_format().clone();
         let (worker, probed_meta) = DecoderWorker::spawn_file(
@@ -129,11 +180,10 @@ impl PlaybackController {
         self.current_path = Some(path_buf);
         self.metadata = Some(probed_meta);
         self.worker = Some(worker);
-        self.sink = Some(Box::new(sink));
+        self.sink = Some(sink);
         self.monitor = Some(monitor);
         self.rendered_frames = 0;
         self.state = PlaybackState::Ready;
-
         Ok(())
     }
 
@@ -144,6 +194,7 @@ impl PlaybackController {
         sink: Box<dyn AudioSink>,
     ) {
         self.stop_current();
+
         let meta = decoder.metadata().clone();
         let out_fmt = sink.output_format().clone();
         let cap = capacity_for_duration(
@@ -295,13 +346,13 @@ impl PlaybackDataSource for PlaybackController {
                 Ok(())
             }
             PlaybackCommand::VolumeUp(delta) => {
-                let v = (self.controls.volume() + delta).clamp(0.0, 1.0);
-                self.controls.set_volume(v);
+                let current = self.controls.volume();
+                self.controls.set_volume(current + delta);
                 Ok(())
             }
             PlaybackCommand::VolumeDown(delta) => {
-                let v = (self.controls.volume() - delta).clamp(0.0, 1.0);
-                self.controls.set_volume(v);
+                let current = self.controls.volume();
+                self.controls.set_volume(current - delta);
                 Ok(())
             }
             PlaybackCommand::ToggleMute => {
@@ -309,8 +360,7 @@ impl PlaybackDataSource for PlaybackController {
                 Ok(())
             }
             PlaybackCommand::Shutdown => {
-                self.stop_current();
-                self.state = PlaybackState::Stopped;
+                self.stop();
                 Ok(())
             }
         }
@@ -320,80 +370,26 @@ impl PlaybackDataSource for PlaybackController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decoder::{PcmChunk, PcmFormat};
-    use crate::output::stream::MockAudioSink;
-
-    struct DummyDecoder {
-        format: PcmFormat,
-        metadata: AudioFileMetadata,
-        chunks: Vec<PcmChunk>,
-        index: usize,
-    }
-
-    impl crate::decoder::AudioDecoder for DummyDecoder {
-        fn format(&self) -> &PcmFormat {
-            &self.format
-        }
-        fn metadata(&self) -> &AudioFileMetadata {
-            &self.metadata
-        }
-        fn total_frames(&self) -> Option<u64> {
-            self.metadata.total_frames
-        }
-        fn next_chunk(&mut self) -> Result<Option<PcmChunk>, crate::decoder::DecoderError> {
-            if self.index < self.chunks.len() {
-                let c = self.chunks[self.index].clone();
-                self.index += 1;
-                Ok(Some(c))
-            } else {
-                Ok(None)
-            }
-        }
-    }
 
     #[test]
     fn test_controller_lifecycle_with_mock_sink() {
-        let fmt = PcmFormat::new(44100, 2);
-        let meta = AudioFileMetadata {
-            file_path: "test.wav".to_string(),
-            container: crate::decoder::ContainerType::Wav,
-            track: crate::decoder::TrackInfo {
-                track_index: 0,
-                codec: crate::decoder::CodecType::Pcm,
-                sample_rate: 44100,
-                channels: 2,
-                bit_depth: Some(16),
-                channel_layout: Some("Stereo".to_string()),
-            },
-            tags: crate::decoder::AudioTags::default(),
-            duration_seconds: Some(1.0),
-            total_frames: Some(44100),
-        };
+        let mut controller = PlaybackController::new_mock(0.8);
+        assert_eq!(controller.snapshot().state, PlaybackState::Empty);
 
-        let chunk = PcmChunk::new(fmt.clone(), vec![0.1; 2048], 1024, 0).unwrap();
-        let decoder = Box::new(DummyDecoder {
-            format: fmt.clone(),
-            metadata: meta,
-            chunks: vec![chunk],
-            index: 0,
-        });
-
-        let sink = Box::new(MockAudioSink::new(fmt, 0.8));
-        let mut controller = PlaybackController::new(0.8);
-
-        controller.load_custom(decoder, sink);
+        let fixture = "tests/fixtures/sample.wav";
+        controller.load_file(fixture).unwrap();
         assert_eq!(controller.snapshot().state, PlaybackState::Ready);
 
-        controller.execute(PlaybackCommand::Play).unwrap();
+        controller.play().unwrap();
         assert_eq!(controller.snapshot().state, PlaybackState::Playing);
 
-        controller.execute(PlaybackCommand::Pause).unwrap();
+        controller.pause().unwrap();
         assert_eq!(controller.snapshot().state, PlaybackState::Paused);
 
-        controller.execute(PlaybackCommand::Play).unwrap();
+        controller.play().unwrap();
         assert_eq!(controller.snapshot().state, PlaybackState::Playing);
 
-        controller.execute(PlaybackCommand::Stop).unwrap();
+        controller.stop();
         assert_eq!(controller.snapshot().state, PlaybackState::Stopped);
     }
 }

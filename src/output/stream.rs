@@ -13,6 +13,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, SupportedStreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// Default preallocated scratch buffer size for format conversion in real-time callbacks.
 /// Fixed at 2048 samples (~46ms stereo audio at 44.1 kHz), safely exceeding typical
@@ -78,12 +80,16 @@ impl SharedAudioControls {
 pub trait AudioSink: Send {
     /// Starts or resumes audio rendering.
     fn play(&mut self) -> Result<(), OutputError>;
+
     /// Pauses audio rendering without releasing the stream.
     fn pause(&mut self) -> Result<(), OutputError>;
+
     /// Returns the negotiated output [`PcmFormat`] (sample rate and channels).
     fn output_format(&self) -> &PcmFormat;
+
     /// Returns the human-readable device name.
     fn device_name(&self) -> &str;
+
     /// Returns a reference to the shared audio controls.
     fn controls(&self) -> &Arc<SharedAudioControls>;
 }
@@ -183,10 +189,9 @@ impl CpalAudioSink {
         let selected_config = select_best_config(&supported_configs, requested)?;
         let sample_format = selected_config.sample_format();
         let config: cpal::StreamConfig = selected_config.into();
-
         let output_format = PcmFormat::new(config.sample_rate, config.channels);
-        let controls_cb = Arc::clone(&controls);
 
+        let controls_cb = Arc::clone(&controls);
         let err_fn = |err| {
             log::error!(target: "sonar::audio", "Audio output stream error: {err}");
         };
@@ -326,10 +331,13 @@ pub struct MockAudioSink {
     device_name: String,
     controls: Arc<SharedAudioControls>,
     pub is_playing: bool,
+    running: Option<Arc<AtomicBool>>,
+    playing_flag: Option<Arc<AtomicBool>>,
+    worker: Option<JoinHandle<()>>,
 }
 
 impl MockAudioSink {
-    /// Creates a new mock sink with the specified target format.
+    /// Creates a new mock sink with the specified target format (without consumer draining).
     #[must_use]
     pub fn new(format: PcmFormat, initial_volume: f32) -> Self {
         Self {
@@ -337,6 +345,66 @@ impl MockAudioSink {
             device_name: "Mock Test Sink".to_string(),
             controls: Arc::new(SharedAudioControls::new(initial_volume)),
             is_playing: false,
+            running: None,
+            playing_flag: None,
+            worker: None,
+        }
+    }
+
+    /// Creates a new mock sink with an active background consumer draining the ring buffer.
+    ///
+    /// Essential for automated stream-drain and lifecycle tests in headless CI environments.
+    #[must_use]
+    pub fn with_consumer(
+        format: PcmFormat,
+        initial_volume: f32,
+        mut consumer: PcmConsumer,
+    ) -> Self {
+        let running = Arc::new(AtomicBool::new(true));
+        let playing_flag = Arc::new(AtomicBool::new(false));
+
+        let running_clone = Arc::clone(&running);
+        let playing_clone = Arc::clone(&playing_flag);
+
+        let worker = std::thread::Builder::new()
+            .name("sonar-mock-sink-worker".to_string())
+            .spawn(move || {
+                let mut scratch = vec![0.0_f32; 1024];
+                while running_clone.load(Ordering::Acquire) {
+                    if playing_clone.load(Ordering::Acquire) {
+                        let (read, _) = consumer.read_with_gain_or_silence(&mut scratch, 1.0);
+                        if read == 0 {
+                            std::thread::sleep(Duration::from_millis(5));
+                        } else {
+                            // Fast drain for tests with slight pacing to yield to decoder
+                            std::thread::sleep(Duration::from_micros(500));
+                        }
+                    } else {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            })
+            .ok();
+
+        Self {
+            output_format: format,
+            device_name: "Mock Consuming Test Sink".to_string(),
+            controls: Arc::new(SharedAudioControls::new(initial_volume)),
+            is_playing: false,
+            running: Some(running),
+            playing_flag: Some(playing_flag),
+            worker,
+        }
+    }
+}
+
+impl Drop for MockAudioSink {
+    fn drop(&mut self) {
+        if let Some(running) = self.running.take() {
+            running.store(false, Ordering::Release);
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
         }
     }
 }
@@ -344,11 +412,17 @@ impl MockAudioSink {
 impl AudioSink for MockAudioSink {
     fn play(&mut self) -> Result<(), OutputError> {
         self.is_playing = true;
+        if let Some(ref flag) = self.playing_flag {
+            flag.store(true, Ordering::Release);
+        }
         Ok(())
     }
 
     fn pause(&mut self) -> Result<(), OutputError> {
         self.is_playing = false;
+        if let Some(ref flag) = self.playing_flag {
+            flag.store(false, Ordering::Release);
+        }
         Ok(())
     }
 
@@ -402,6 +476,32 @@ mod tests {
 
         sink.pause().unwrap();
         assert!(!sink.is_playing);
+    }
+
+    #[test]
+    fn test_mock_audio_sink_with_consumer_drains_buffer() {
+        let fmt = PcmFormat::new(44100, 2);
+        let (mut producer, consumer, monitor) = new_spsc_buffer(2048);
+        let mut sink = MockAudioSink::with_consumer(fmt, 1.0, consumer);
+
+        producer.write_samples(&[0.1, 0.2, 0.3, 0.4]);
+        producer.mark_eof();
+
+        assert!(!monitor.metrics().is_drained());
+        sink.play().unwrap();
+
+        // Wait up to 500ms for background consumer worker to drain samples
+        let mut drained = false;
+        for _ in 0..50 {
+            if monitor.metrics().is_drained() {
+                drained = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        assert!(drained, "MockAudioSink failed to drain ring buffer");
+        sink.pause().unwrap();
     }
 
     #[test]
