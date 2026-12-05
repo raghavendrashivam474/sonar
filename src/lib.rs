@@ -17,6 +17,7 @@ pub mod bridge;
 pub mod cli;
 pub mod decoder;
 pub mod diagnostics;
+pub mod domain;
 pub mod output;
 pub mod pipeline;
 pub mod playback;
