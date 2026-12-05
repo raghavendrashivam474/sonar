@@ -17,6 +17,7 @@ pub mod bridge;
 pub mod cli;
 pub mod decoder;
 pub mod diagnostics;
+pub mod domain;
 pub mod output;
 pub mod pipeline;
 pub mod playback;
@@ -28,7 +29,7 @@ pub mod visualization;
 mod frb_generated;
 
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S6.0.3";
+pub const SPRINT_ID: &str = "SONAR-S6.1";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

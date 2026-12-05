@@ -27,6 +27,26 @@ pub struct TrackDto {
 }
 
 impl TrackDto {
+    /// Constructs a [TrackDto] from a domain [Track](crate::domain::Track).
+    #[must_use]
+    pub fn from_domain_track(
+        track: &crate::domain::Track,
+        artist_name: Option<&str>,
+        album_title: Option<&str>,
+    ) -> Self {
+        Self {
+            id: track.id.to_string(),
+            title: track.title.clone(),
+            artist: artist_name.unwrap_or("Unknown Artist").to_string(),
+            album: album_title.map(String::from),
+            duration_ms: track.duration.map(|d| d.as_millis() as u64).unwrap_or(0),
+            uri: track.source.uri().to_string(),
+            provider_id: match &track.source {
+                crate::domain::TrackSource::LocalFile { .. } => "local".to_string(),
+                crate::domain::TrackSource::Provider { provider_id, .. } => provider_id.clone(),
+            },
+        }
+    }
     /// Constructs a [`TrackDto`] from engine [`AudioFileMetadata`].
     #[must_use]
     pub fn from_metadata(meta: &AudioFileMetadata) -> Self {
