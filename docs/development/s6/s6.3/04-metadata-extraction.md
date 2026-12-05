@@ -1,69 +1,73 @@
-﻿# SONAR — S6.3.2 Metadata Extraction & Tag Mapping Specification
+# SONAR — S6.3.3 Metadata Extraction & Tag Mapping Specification (Phase 3 Complete)
 
-## 1. Investigation Findings: Symphonia 0.5.4 Tag Exposure at Probe Time
-* **Empirical Audit:** Ran probe-time inspection against WAV, FLAC, MP3, and OGG test fixtures. Symphonia exposes container metadata and pre-container metadata revisions via `probed.metadata` and `probed.format.metadata()` during container header demuxing without reading or decoding PCM audio packets.
-* **Probe-time Tag Keys:** Symphonia maps container-specific metadata (ID3v2 text frames, Vorbis comments, RIFF INFO chunks) into standard `symphonia::core::meta::StandardTagKey` values.
+## 1. Subsystem Architecture & Boundary Separation
 
----
-
-## 2. Proposed `AudioTags` Schema Extension
-In accordance with S6.3.2 requirements, we propose non-intrusively extending `AudioTags` in `src/decoder/metadata.rs`. All new fields are `Option<T>` with `#[derive(Default)]`, ensuring **100% backward compatibility** with all existing callers.
-
-```rust
-/// Metadata tags extracted from the audio file, if present.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct AudioTags {
-    /// Track title (e.g. from TIT2 / TITLE).
-    pub title: Option<String>,
-    /// Track artist (e.g. from TPE1 / ARTIST).
-    pub artist: Option<String>,
-    /// Album title (e.g. from TALB / ALBUM).
-    pub album: Option<String>,
-    /// Album artist / Band / Primary credited artist (e.g. from TPE2 / ALBUMARTIST).
-    pub album_artist: Option<String>,
-    /// Track sequence number on disc (parsed integer).
-    pub track_number: Option<u32>,
-    /// Disc number for multi-disc releases (parsed integer).
-    pub disc_number: Option<u32>,
-    /// Music genre description (e.g. from TCON / GENRE).
-    pub genre: Option<String>,
-    /// Release or recording year (4-digit integer 1000..=9999).
-    pub year: Option<u32>,
-    /// Raw date string if provided (e.g. "2001-03-12" or "1997").
-    pub raw_date: Option<String>,
-}
+The metadata extraction subsystem bridges local filesystem discovery and container probing without introducing PCM decoding or coupling filesystem details into the audio decoder.
+```
+DiscoveredAudioFile (Library)
+│
+▼
+extract_file_metadata(&discovered) ───► crate::decoder::inspect_file(path)
+│ │
+▼ ▼
+ExtractedFileMetadata (Composite) <────── AudioFileMetadata (Decoder)
+├── discovered: DiscoveredAudioFile ├── track: TrackInfo (sample_rate, channels, layout, bit_depth)
+└── audio: AudioFileMetadata ├── tags: AudioTags (title, artist, album, album_artist, ...)
+└── duration_seconds, total_frames
 ```
 
----
-
-## 3. Symphonia Tag Key Mapping Policy
-
-| `StandardTagKey` Variant | Target `AudioTags` Field | Parsing & Normalization Rule |
-| :--- | :--- | :--- |
-| `TrackTitle` | `tags.title` | Trimmed non-empty string. First non-empty value preserved. |
-| `Artist` | `tags.artist` | Trimmed non-empty string. |
-| `Album` | `tags.album` | Trimmed non-empty string. |
-| `AlbumArtist` | `tags.album_artist` | Trimmed non-empty string. |
-| `TrackNumber` | `tags.track_number` | Parses numeric string (e.g., `"3"`, `"03"`, `"3/12"` -> `3`). Values of `0` rejected. |
-| `DiscNumber` | `tags.disc_number` | Parses numeric string (e.g., `"1"`, `"01"`, `"1/2"` -> `1`). Values of `0` rejected. |
-| `Genre` | `tags.genre` | Trimmed non-empty string (ID3 genre descriptions). |
-| `Date` / `OriginalDate` / `ReleaseDate` | `tags.year`, `tags.raw_date` | Extracts leading 4-digit number (`1000..=9999`) as `year`; preserves full string in `raw_date`. |
+### 1.1 Invariants & Non-Negotiable Contracts
+1. **Zero PCM Decoding:** Container probing demuxes only container headers, metadata revisions, and codec parameters. No PCM audio packets are decoded.
+2. **Zero Field Duplication:** `ExtractedFileMetadata` uses **composition**—it wraps `DiscoveredAudioFile` and `AudioFileMetadata` directly. Accessors delegate to inner components without duplicate storage.
+3. **Additive Decoder Schema:** `AudioTags` in `src/decoder/metadata.rs` is extended additively with optional fields (`album_artist`, `track_number`, `disc_number`, `genre`, `year`, `raw_date`). All fields derive `Default`. Existing public function signatures (`inspect_file`, `probe_file_metadata`) remain 100% unchanged.
+4. **Structured Error Preservation:** `MetadataExtractionError::DecoderFailure { path, error }` retains full path and inner `DecoderError` context. `EmptyFile { path }` and `FilesystemError { path, reason }` classify failures cleanly.
+5. **Deterministic Precedence:**
+   - Pre-container metadata revisions (`probed.metadata`) are processed before container metadata revisions (`probed.format.metadata()`).
+   - For all non-date tags: **First non-empty valid value wins**.
+   - For date tags: **`Date` > `OriginalDate` > `ReleaseDate`**. If `Date` has an unparseable year, `OriginalDate` is inspected next.
+   - String tags are trimmed of both ASCII whitespace and C-style null terminators (`\0`).
 
 ---
 
-## 4. Numeric & Date Parsing Invariants
+## 2. Strict Tag Parsing Rules
 
-* **No Inventions:** If a tag is missing, its field remains `None`. No heuristic fallback to file names occurs in `AudioTags` or the decoder layer (fallback to file stem is strictly an application/domain presentation choice).
-* **Safe Integer Extraction:** Numeric strings containing composite values (like track `"04/14"`) extract the left-hand integer component `4` and safely ignore the denominator.
-* **Year Validation:** Years outside the range `1000..=9999` are rejected as invalid, leaving `year: None`.
+### 2.1 Numeric Parsing (`parse_tag_number`)
+- **Accepted:**
+  - Pure integer: `"3"`, `"03"`, `"12"`
+  - Fraction notation: `"3/12"`, `"04/14"` (extracts left side `3` or `4`, validates right side consists purely of digits)
+- **Rejected (returns `None`):**
+  - Zero: `"0"`, `"00"`, `"0/12"`
+  - Delimiters other than `/`: `"3-12"`, `"3_12"`
+  - Non-numeric characters: `"track3"`, `"3a"`
+  - Missing numerator or denominator: `"/12"`, `"3/"`
+  - Multiple slashes: `"3/12/20"`
+
+### 2.2 Date Parsing (`parse_tag_date`)
+- **Supported Formats:**
+  - `YYYY` (e.g. `"2001"`, `"1997"`)
+  - `YYYY-MM` or `YYYY/MM` (e.g. `"2001-03"`)
+  - `YYYY-MM-DD` or `YYYY/MM/DD` (e.g. `"2001-03-12"`)
+  - ISO 8601 with timestamp: `"2001-03-12T15:30:00Z"`
+  - 8-digit compact: `"20010312"`
+- **Validation Rules:**
+  - Year must fall within `1000..=9999`.
+  - Month (if present) must fall within `1..=12`.
+  - Day (if present) must fall within `1..=31`.
+  - Unstructured freeform strings (e.g. `"Summer 2004"`, `"circa 1990"`) reject the year (`None`), but preserve the raw string in `raw_date`.
 
 ---
 
-## 5. Subsystem Architecture (`src/library/metadata.rs`)
+## 3. Technical Property Guarantees
 
-* `extract_file_metadata(path: &Path) -> Result<AudioFileMetadata, MetadataExtractionError>`:
-  * Invokes `crate::decoder::inspect_file` (`format::probe_file_metadata`).
-  * Measures total file size via `std::fs::metadata`.
-  * Captures `sample_rate`, `channels`, `bit_depth`, `channel_layout`, `duration_seconds`, and all descriptive tags.
-  * Zero PCM decoding occurs.
-  * Per-file errors are returned as structured `MetadataExtractionError` variants.
+- **`sample_rate` & `channels`:** Guaranteed `> 0` by `crate::decoder::inspect_file`. Probing fails with `DecoderError::InvalidStreamParameters` if missing or zero.
+- **`bit_depth`:** Honest `Option<u32>`. Present for PCM/FLAC; `None` for lossy formats (MP3, Vorbis).
+- **`channel_layout`:** `Some("Stereo")`, `Some("Mono")`, or `Some("N channels")`.
+- **`duration_seconds` & `total_frames`:** Honest `Option<f64>` / `Option<u64>` depending on stream header presence.
+
+---
+
+## 4. Empirical Fixture Verification
+
+- Existing fixtures (`sample.wav`, `sample.flac`, `sample.mp3`, `sample.ogg`) demux cleanly and verify stream parameters.
+- Synthetic tagged WAV fixture with RIFF `INFO` chunks (`INAM`, `IART`) verifies Symphonia probe-time tag mapping.
+- Dedicated unit and integration tests cover all boundary conditions and invalid input matrices.
