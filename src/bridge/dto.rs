@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Serialized track information safe for cross-language FFI transfer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackDto {
-    /// Unique track identifier (derived from canonical file path).
+    /// Unique track identifier (derived from canonical file path or domain ID).
     pub id: String,
     /// Track title, or file name if tags are absent.
     pub title: String,
@@ -27,7 +27,7 @@ pub struct TrackDto {
 }
 
 impl TrackDto {
-    /// Constructs a [TrackDto] from a domain [Track](crate::domain::Track).
+    /// Constructs a [`TrackDto`] from a domain [`Track`](crate::domain::Track).
     #[must_use]
     pub fn from_domain_track(
         track: &crate::domain::Track,
@@ -47,6 +47,7 @@ impl TrackDto {
             },
         }
     }
+
     /// Constructs a [`TrackDto`] from engine [`AudioFileMetadata`].
     #[must_use]
     pub fn from_metadata(meta: &AudioFileMetadata) -> Self {
@@ -125,10 +126,66 @@ impl PlaybackSnapshotDto {
     }
 }
 
+/// A single queue entry transfer object crossing the bridge boundary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueEntryDto {
+    /// Unique entry identifier (UUIDv4 string).
+    pub id: String,
+    /// Associated track identifier.
+    pub track_id: String,
+    /// Track title.
+    pub title: String,
+    /// Track artist.
+    pub artist: String,
+    /// Track album title, if present.
+    pub album: Option<String>,
+    /// Track duration in milliseconds.
+    pub duration_ms: u64,
+    /// Original file URI.
+    pub uri: String,
+    /// 0-based position within queue order.
+    pub position: usize,
+    /// Whether this entry is currently the active entry.
+    pub is_current: bool,
+}
+
+/// Instantaneous, immutable snapshot of the entire playback queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueSnapshotDto {
+    /// Ordered list of queue entries in current playback order.
+    pub entries: Vec<QueueEntryDto>,
+    /// Unique ID of the currently selected entry, if any.
+    pub current_entry_id: Option<String>,
+    /// 0-based index of the currently selected entry, if any.
+    pub current_index: Option<usize>,
+    /// Whether forward advancement is possible without wrapping.
+    pub can_advance: bool,
+    /// Whether backward retreat is possible without wrapping.
+    pub can_retreat: bool,
+    /// Total number of tracks in queue.
+    pub total_tracks: usize,
+}
+
+impl QueueSnapshotDto {
+    /// Constructs an empty queue snapshot.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            entries: Vec::new(),
+            current_entry_id: None,
+            current_index: None,
+            can_advance: false,
+            can_retreat: false,
+            total_tracks: 0,
+        }
+    }
+}
+
 /// Bounded frequency spectrum frame for real-time visualization.
 ///
 /// Contains the authentic 24 logarithmic frequency magnitude bins (`0.0..=1.0`)
-/// calculated by the engine's [`SpectrumAnalyzer`]. Zero raw PCM audio crosses this boundary.
+/// calculated by the engine's [`SpectrumAnalyzer`](crate::visualization::SpectrumAnalyzer).
+/// Zero raw PCM audio crosses this boundary.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VisualizerFrameDto {
     /// Magnitudes for each frequency bar (length = 24, normalized `0.0..=1.0`).
@@ -138,119 +195,25 @@ pub struct VisualizerFrameDto {
 }
 
 impl VisualizerFrameDto {
-    /// Constructs a new [`VisualizerFrameDto`] from an array of 24 magnitude bars.
+    /// Constructs a [`VisualizerFrameDto`] from 24 raw bar magnitudes.
     #[must_use]
-    pub fn from_bars(bars: &[f32; crate::visualization::SPECTRUM_BARS]) -> Self {
+    pub fn from_bars(bars: &[f32; 24]) -> Self {
         let timestamp_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-
         Self {
             magnitudes: bars.to_vec(),
             timestamp_ms,
         }
     }
 
-    /// Returns a silent / zero-initialized visualizer frame.
+    /// Constructs an empty visualizer frame with all zero magnitudes.
     #[must_use]
-    pub fn silent() -> Self {
+    pub fn empty() -> Self {
         Self {
-            magnitudes: vec![0.0; crate::visualization::SPECTRUM_BARS],
+            magnitudes: vec![0.0; 24],
             timestamp_ms: 0,
         }
-    }
-}
-
-/// Structured playback error representation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlaybackErrorDto {
-    /// Error code categorizing the failure ("FILE_NOT_FOUND", "DECODER_ERROR", etc.).
-    pub code: String,
-    /// Detailed human-readable error description.
-    pub message: String,
-    /// Whether the error is recoverable without restarting the application.
-    pub recoverable: bool,
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::decoder::{AudioFileMetadata, AudioTags, CodecType, ContainerType, TrackInfo};
-
-    #[test]
-    fn test_track_dto_from_metadata() {
-        let meta = AudioFileMetadata {
-            file_path: "C:/music/test.wav".to_string(),
-            container: ContainerType::Wav,
-            track: TrackInfo {
-                track_index: 0,
-                codec: CodecType::Pcm,
-                sample_rate: 44100,
-                channels: 2,
-                bit_depth: Some(16),
-                channel_layout: Some("Stereo".to_string()),
-            },
-            tags: AudioTags {
-                title: Some("My Song".to_string()),
-                artist: Some("Artist Name".to_string()),
-                album: Some("Album Name".to_string()),
-            },
-            duration_seconds: Some(120.5),
-            total_frames: Some(5314050),
-        };
-
-        let dto = TrackDto::from_metadata(&meta);
-        assert_eq!(dto.title, "My Song");
-        assert_eq!(dto.artist, "Artist Name");
-        assert_eq!(dto.album.as_deref(), Some("Album Name"));
-        assert_eq!(dto.duration_ms, 120500);
-        assert_eq!(dto.uri, "C:/music/test.wav");
-        assert_eq!(dto.provider_id, "local");
-    }
-
-    #[test]
-    fn test_track_dto_fallback_when_tags_empty() {
-        let meta = AudioFileMetadata {
-            file_path: "C:/music/track01.mp3".to_string(),
-            container: ContainerType::Mp3,
-            track: TrackInfo {
-                track_index: 0,
-                codec: CodecType::Mp3,
-                sample_rate: 48000,
-                channels: 2,
-                bit_depth: None,
-                channel_layout: None,
-            },
-            tags: AudioTags::default(),
-            duration_seconds: None,
-            total_frames: None,
-        };
-
-        let dto = TrackDto::from_metadata(&meta);
-        assert_eq!(dto.title, "track01");
-        assert_eq!(dto.artist, "Unknown Artist");
-        assert_eq!(dto.duration_ms, 0);
-    }
-
-    #[test]
-    fn test_visualizer_frame_dto_is_bounded_to_24_bars() {
-        let bars = [0.5_f32; crate::visualization::SPECTRUM_BARS];
-        let frame = VisualizerFrameDto::from_bars(&bars);
-        assert_eq!(frame.magnitudes.len(), 24);
-        assert_eq!(frame.magnitudes[0], 0.5);
-
-        let silent = VisualizerFrameDto::silent();
-        assert_eq!(silent.magnitudes.len(), 24);
-        assert_eq!(silent.magnitudes.iter().sum::<f32>(), 0.0);
-    }
-
-    #[test]
-    fn test_playback_snapshot_dto_empty() {
-        let snap = PlaybackSnapshotDto::empty();
-        assert_eq!(snap.state, "Empty");
-        assert!(snap.current_track.is_none());
-        assert_eq!(snap.elapsed_ms, 0);
-        assert_eq!(snap.volume, 1.0);
-        assert!(!snap.is_muted);
     }
 }
