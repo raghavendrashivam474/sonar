@@ -1,4 +1,4 @@
-//! # SONAR — Core Library
+﻿//! # SONAR — Core Library
 //!
 //! Performance-oriented, keyboard-driven terminal music player.
 //!
@@ -23,6 +23,7 @@ pub mod cli;
 pub mod decoder;
 pub mod diagnostics;
 pub mod domain;
+pub mod library;
 pub mod output;
 pub mod pipeline;
 pub mod playback;
