@@ -248,6 +248,7 @@ mod tests {
                 title: Some("Harder, Better, Faster, Stronger".to_string()),
                 artist: Some("Daft Punk".to_string()),
                 album: Some("Discovery".to_string()),
+                ..Default::default()
             },
             duration_seconds: Some(224.5),
             total_frames: Some(9900450),
