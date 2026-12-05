@@ -1,4 +1,4 @@
-//! # SONAR — Audio Output Sink Abstraction & CPAL/WASAPI Implementation
+﻿//! # SONAR — Audio Output Sink Abstraction & CPAL/WASAPI Implementation
 //!
 //! Provides the [`AudioSink`] trait for hardware-independent playback testing,
 //! alongside the production [`CpalAudioSink`] which manages the real-time
