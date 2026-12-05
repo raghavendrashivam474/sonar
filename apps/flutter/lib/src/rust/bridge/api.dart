@@ -18,6 +18,30 @@ bool bridgeInit() => RustLib.instance.api.crateBridgeApiBridgeInit();
 Future<PlaybackSnapshotDto> bridgeLoadFile({required String path}) =>
     RustLib.instance.api.crateBridgeApiBridgeLoadFile(path: path);
 
+/// Adds a local file to the active playback queue.
+Future<QueueSnapshotDto> bridgeAddToQueue({required String path}) =>
+    RustLib.instance.api.crateBridgeApiBridgeAddToQueue(path: path);
+
+/// Plays a specific entry from the queue by its unique ID.
+Future<PlaybackSnapshotDto> bridgePlayQueueEntry({required String entryId}) =>
+    RustLib.instance.api.crateBridgeApiBridgePlayQueueEntry(entryId: entryId);
+
+/// Advances to the next track in the queue (non-wrapping).
+Future<PlaybackSnapshotDto> bridgeNextTrack() =>
+    RustLib.instance.api.crateBridgeApiBridgeNextTrack();
+
+/// Retreats to the previous track in the queue (non-wrapping).
+Future<PlaybackSnapshotDto> bridgePreviousTrack() =>
+    RustLib.instance.api.crateBridgeApiBridgePreviousTrack();
+
+/// Removes a queue entry by ID.
+Future<QueueSnapshotDto> bridgeRemoveFromQueue({required String entryId}) =>
+    RustLib.instance.api.crateBridgeApiBridgeRemoveFromQueue(entryId: entryId);
+
+/// Clears all entries from the queue.
+Future<QueueSnapshotDto> bridgeClearQueue() =>
+    RustLib.instance.api.crateBridgeApiBridgeClearQueue();
+
 /// Starts or resumes audio playback.
 Future<void> bridgePlay() => RustLib.instance.api.crateBridgeApiBridgePlay();
 
@@ -42,6 +66,10 @@ Future<void> bridgeToggleMute() =>
 /// Retrieves an instantaneous non-blocking snapshot of playback state.
 PlaybackSnapshotDto bridgeGetSnapshot() =>
     RustLib.instance.api.crateBridgeApiBridgeGetSnapshot();
+
+/// Retrieves an instantaneous non-blocking snapshot of the playback queue.
+QueueSnapshotDto bridgeGetQueueSnapshot() =>
+    RustLib.instance.api.crateBridgeApiBridgeGetQueueSnapshot();
 
 /// Retrieves the current 24-bin logarithmic visualizer frame.
 /// Zero raw PCM samples cross this boundary.

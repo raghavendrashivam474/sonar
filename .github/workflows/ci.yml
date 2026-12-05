@@ -1,4 +1,4 @@
-﻿name: SONAR CI (Windows x64)
+name: SONAR CI (Windows x64)
 
 on:
   push:

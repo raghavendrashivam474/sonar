@@ -69,9 +69,129 @@ class PlaybackSnapshotDto {
           underrunCount == other.underrunCount;
 }
 
+/// A single queue entry transfer object crossing the bridge boundary.
+class QueueEntryDto {
+  /// Unique entry identifier (UUIDv4 string).
+  final String id;
+
+  /// Associated track identifier.
+  final String trackId;
+
+  /// Track title.
+  final String title;
+
+  /// Track artist.
+  final String artist;
+
+  /// Track album title, if present.
+  final String? album;
+
+  /// Track duration in milliseconds.
+  final BigInt durationMs;
+
+  /// Original file URI.
+  final String uri;
+
+  /// 0-based position within queue order.
+  final BigInt position;
+
+  /// Whether this entry is currently the active entry.
+  final bool isCurrent;
+
+  const QueueEntryDto({
+    required this.id,
+    required this.trackId,
+    required this.title,
+    required this.artist,
+    this.album,
+    required this.durationMs,
+    required this.uri,
+    required this.position,
+    required this.isCurrent,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      trackId.hashCode ^
+      title.hashCode ^
+      artist.hashCode ^
+      album.hashCode ^
+      durationMs.hashCode ^
+      uri.hashCode ^
+      position.hashCode ^
+      isCurrent.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueueEntryDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          trackId == other.trackId &&
+          title == other.title &&
+          artist == other.artist &&
+          album == other.album &&
+          durationMs == other.durationMs &&
+          uri == other.uri &&
+          position == other.position &&
+          isCurrent == other.isCurrent;
+}
+
+/// Instantaneous, immutable snapshot of the entire playback queue.
+class QueueSnapshotDto {
+  /// Ordered list of queue entries in current playback order.
+  final List<QueueEntryDto> entries;
+
+  /// Unique ID of the currently selected entry, if any.
+  final String? currentEntryId;
+
+  /// 0-based index of the currently selected entry, if any.
+  final BigInt? currentIndex;
+
+  /// Whether forward advancement is possible without wrapping.
+  final bool canAdvance;
+
+  /// Whether backward retreat is possible without wrapping.
+  final bool canRetreat;
+
+  /// Total number of tracks in queue.
+  final BigInt totalTracks;
+
+  const QueueSnapshotDto({
+    required this.entries,
+    this.currentEntryId,
+    this.currentIndex,
+    required this.canAdvance,
+    required this.canRetreat,
+    required this.totalTracks,
+  });
+
+  @override
+  int get hashCode =>
+      entries.hashCode ^
+      currentEntryId.hashCode ^
+      currentIndex.hashCode ^
+      canAdvance.hashCode ^
+      canRetreat.hashCode ^
+      totalTracks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueueSnapshotDto &&
+          runtimeType == other.runtimeType &&
+          entries == other.entries &&
+          currentEntryId == other.currentEntryId &&
+          currentIndex == other.currentIndex &&
+          canAdvance == other.canAdvance &&
+          canRetreat == other.canRetreat &&
+          totalTracks == other.totalTracks;
+}
+
 /// Serialized track information safe for cross-language FFI transfer.
 class TrackDto {
-  /// Unique track identifier (derived from canonical file path).
+  /// Unique track identifier (derived from canonical file path or domain ID).
   final String id;
 
   /// Track title, or file name if tags are absent.
@@ -129,7 +249,8 @@ class TrackDto {
 /// Bounded frequency spectrum frame for real-time visualization.
 ///
 /// Contains the authentic 24 logarithmic frequency magnitude bins (`0.0..=1.0`)
-/// calculated by the engine's [`SpectrumAnalyzer`]. Zero raw PCM audio crosses this boundary.
+/// calculated by the engine's [`SpectrumAnalyzer`](crate::visualization::SpectrumAnalyzer).
+/// Zero raw PCM audio crosses this boundary.
 class VisualizerFrameDto {
   /// Magnitudes for each frequency bar (length = 24, normalized `0.0..=1.0`).
   final Float32List magnitudes;
