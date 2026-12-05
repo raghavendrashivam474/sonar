@@ -12,19 +12,19 @@
 
 This specification defines the finalized architecture, data structures, mutation contracts, referential consistency invariants, and transactional reconciliation lifecycle for the in-memory `LibraryIndex` subsystem (`src/library/index.rs`).
 
-This document incorporates the final architectural review clarifications:
-1. **Path-Level Discovery-Origin Tracking:** Granular `DiscoveryOrigin` records tracking individual discovery paths and source paths per canonical `TrackId`, enabling safe symlink removal, source path fallback selection, and exact root-scoped reconciliation without changing Phase 2 canonical identity rules.
-2. **Authoritative vs. Sparse Metadata Merge Semantics:** Strict distinction between missing/fallback tags (preserved non-destructively) and authoritative rescan updates (replacing obsolete artist associations and triggering cascading entity pruning).
-3. **Explicit `AlbumId` Identity Migration Contract:** Formal classification of the namespaced length-prefixed identity change as an internal domain identity migration across the pre-persistence S6.3 boundary, documenting all observable string and ordering interfaces.
+This document incorporates all final architectural review corrections:
+1. **Metadata Provenance & Authoritative Replacement:** Explicit field-level provenance (`Authoritative`, `Fallback`, `Unavailable`) distinguishing intentional tag deletions (`Authoritative(None)`) from unavailable tags (`Unavailable`), with authoritative collection replacement for album/track artists and cascading pruning.
+2. **Discovery-Origin Reconciliation Safeguards:** Reuses Phase 2 lexical normalizers (`normalize_path`), guarantees protection of origins under `inaccessible_directories` or in `discovery.issues`, and enforces deterministic source-path fallback when origins disappear.
+3. **Corrected `AlbumId` Compatibility Classification:** Formally classified as a **Deliberate public representation change within the pre-persistence S6.3 development boundary**, documenting observable effects across `.as_str()`, `Display`, `Debug`, `Ord`, `Hash`, and unit tests.
 4. **Complete Album & Artist Lifecycle:** Mathematical bidirectional invariants governing Track $\leftrightarrow$ Album and Track/Album $\leftrightarrow$ Artist existence.
-5. **Transactional Reconciliation via Staged Index:** Validate $\rightarrow$ Plan $\rightarrow$ Invariant-Check $\rightarrow$ Swap (`std::mem::swap`) with explicit peak memory and invariant guarantees.
+5. **Transactional Reconciliation via Staged Index:** Validate $\rightarrow$ Plan $\rightarrow$ Invariant-Check $\rightarrow$ State Replacement (`std::mem::swap` under exclusive borrow `&mut self`), with documented peak memory trade-offs.
 6. **Exhaustive Phase 5 Test Matrix:** 10 core verification areas covering atomicity, lifecycle cascading, multi-symlink drift, and search tie-breaking.
 
 ---
 
 ## 2. Public Contract & Identity Migration Review (`Album::derive_id`)
 
-### 2.1 Interface & Observable Behavior Comparison
+### 2.1 Interface & Observable Surface Comparison
 
 | Attribute | Existing Definition (`src/domain/album.rs`) | Proposed Design |
 |---|---|---|
@@ -32,25 +32,25 @@ This document incorporates the final architectural review clarifications:
 | **Return Type & Errors** | `Result<AlbumId, ValidationError>` (rejects empty/blank title) | `Result<AlbumId, ValidationError>` (rejects empty/blank title) |
 | **Identity String Format** | Artist-Present: `"{artist}::{title}"`<br>Artist-Absent: `"{title}"` | Artist-Present: `"A:<artist_bytes>:<artist><album_bytes>:<album>"`<br>Artist-Absent: `"N:<album_bytes>:<album>"` |
 | **Source Call Compatibility** | **100% Source-Compatible** (Signature and parameter types identical) | **100% Source-Compatible** (Signature and parameter types identical) |
-| **Observable Behavioral Compatibility** | **Identity Migration** (String values, equality, and lexical ordering change) | **Identity Migration** (String values, equality, and lexical ordering change) |
+| **Observable Behavioral Compatibility** | **Deliberate Public Representation Change** (Underlying string, Display, Debug, equality, and ordering change) | **Deliberate Public Representation Change** (Underlying string, Display, Debug, equality, and ordering change) |
 
-### 2.2 Observable Surface & Consumer Audit
+### 2.2 Observable Surface & Consumer Impact Analysis
 
-`AlbumId` wraps a `String` via the `define_identifier!` macro and exposes its inner representation through:
-- `.as_str() -> &str` and `.into_inner() -> String`
-- `std::fmt::Display` and `std::fmt::Debug`
-- `PartialEq`, `Eq`, `Hash`, `PartialOrd`, and `Ord`
+`AlbumId` wraps an inner `String` via the `define_identifier!` macro and exposes its representation through:
+- Direct string inspection: `.as_str() -> &str` and `.into_inner() -> String`.
+- Formatted output: `std::fmt::Display` and `std::fmt::Debug`.
+- Identity semantics: `PartialEq`, `Eq`, `Hash`, `PartialOrd`, and `Ord`.
 
-**Consumer Audit:**
-1. `src/domain/album.rs:116`: `Album::from_extracted` deriving album identity from extracted metadata.
-2. `src/domain/track.rs:289`: `Track::from_extracted` deriving matching `AlbumId` for foreign key linkage.
-3. `src/domain/album.rs:208-315`: Unit tests asserting specific derived string formats (e.g., `"Queen::Greatest Hits"`).
-4. No external database, disk persistence, or network wire protocol relies on `AlbumId` formatting during S6.3.
+**Impact on Consumers & Existing Code:**
+1. **Source Call Sites:** `Album::from_extracted` (`src/domain/album.rs:116`) and `Track::from_extracted` (`src/domain/track.rs:289`) call `Album::derive_id` without inspecting the string format; these call sites remain 100% source-compatible.
+2. **Unit Test Assertions:** Existing domain tests in `src/domain/album.rs` asserting legacy string literals (e.g. `assert_eq!(id_queen.as_str(), "Queen::Greatest Hits")`) will be updated to assert the new namespaced format (`"A:5:Queen13:Greatest Hits"`).
+3. **Ordering and Equality:** Any collection or algorithm ordering `AlbumId` instances lexicographically will observe changes reflecting the `"A:"` and `"N:"` namespace prefixes.
+4. **Persistence & Wire Formats:** S6.3 is strictly an in-memory development boundary. No serialized database, disk cache, or external network wire protocol depends on `AlbumId`.
 
-### 2.3 Migration Classification
-- **Classification:** **Internal Domain Identity Migration across the Pre-Persistence S6.3 Boundary.**
-- While Rust source call sites require zero signature changes, the observable string representation of `AlbumId` changes intentionally to eliminate cross-namespace collisions (e.g., artist `"Queen"` titled `"Greatest Hits"` colliding with an artist-absent release titled `"Queen::Greatest Hits"`).
-- Unit tests asserting legacy string formats will be updated as part of Phase 5 implementation.
+### 2.3 Compatibility Classification
+- **Official Classification:** **Deliberate public representation change within the pre-persistence S6.3 development boundary.**
+- This change is intentional and necessary: it eliminates delimiter collisions and cross-namespace spoofing (e.g. artist `"Queen"` titled `"Greatest Hits"` colliding with an artist-absent release titled `"Queen::Greatest Hits"`).
+- No external wire-format or disk-persisted compatibility is promised during S6.3.
 
 ---
 
@@ -65,7 +65,7 @@ use crate::domain::models::{Album, Artist, Track};
 /// Path-level record of a specific discovery encounter for a canonical track.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DiscoveryOrigin {
-    /// Normalized directory root that initiated this discovery scan.
+    /// Normalized directory root that initiated this discovery scan (via Phase 2 normalizer).
     pub discovery_root: String,
     /// Exact normalized path where the entry was encountered (may be a symlink).
     pub discovery_path: String,
@@ -111,85 +111,112 @@ pub struct LibraryIndex {
 
 * **Invariant 4: Non-Empty Discovery Origins Invariant**
   $$\forall\, \text{trk\_id} \in \text{self.tracks.keys}(), \quad \vert{}\text{self.track\_origins}[\text{trk\_id}]\vert{} \ge 1$$
-  A `Track` exists in `self.tracks` if and only if it has at least one active, validated `DiscoveryOrigin`. Furthermore, `track.file_path` must match the `source_path` of an active origin in `self.track_origins[trk_id]`.
+  A `Track` exists in `self.tracks` if and only if it has at least one active `DiscoveryOrigin`. Furthermore, `track.file_path` must equal the `source_path` of an active origin in `self.track_origins[trk_id]`.
 
 ---
 
-## 4. Granular Discovery-Origin Tracking & Symlink Reconciliation Lifecycle
+## 4. Granular Discovery-Origin Tracking & Reconciliation Safeguards
 
-### 4.1 Tripartite Path Concepts
+### 4.1 Path Normalization Standards (Reuse Phase 2)
 
-* **Discovery Path (`origin.discovery_path: String`):** Normalized path where the file was encountered (e.g. `C:/Music/Links/album_alias/01.flac`).
-* **Canonical Identity Path (`TrackId == DiscoveredAudioFile::normalized_path`):** Normalized canonical target identity (e.g. `D:/Archive/Audio/01.flac`), serving as primary key in `self.tracks`.
-* **Original Source Path (`origin.source_path: PathBuf` and `track.file_path: PathBuf`):** Filesystem path retained for opening the file during audio decoding.
+All paths within `DiscoveryOrigin` and reconciliation queries must strictly use Phase 2's canonical normalizers (`crate::library::discovery::normalize_path` and `normalize_lexical_path`):
 
-### 4.2 Multi-Origin Scenarios & Deterministic Lifecycle
+* `origin.discovery_root`: Result of `normalize_path(root)`.
+* `origin.discovery_path`: Result of `normalize_path(entry_path)`.
+* `TrackId`: Derived strictly from `DiscoveredAudioFile::normalized_path` (which resolves symlinks to canonical targets where accessible).
+* `origin.source_path`: Direct `PathBuf` retained for OS file opening (`std::fs::File::open`).
+
+### 4.2 Reconciliation Safeguards for Inaccessible Directories & Scan Issues
+
+A partial or faulty scan must never be interpreted as proof that files have disappeared. Reconciliation strictly protects existing origins under any uncertain subtree:
 
 ```text
-[Scan of Root: "C:/Music"]
-   ├── Encounter 1: Direct File "C:/Music/Rock/01.flac"      ──► Target: "C:/Music/Rock/01.flac"
-   ├── Encounter 2: Symlink A   "C:/Music/LinkA/01.flac"     ──► Target: "D:/Archive/01.flac"
-   └── Encounter 3: Symlink B   "C:/Music/LinkB/01.flac"     ──► Target: "D:/Archive/01.flac"
-
-[track_origins for Canonical Track "D:/Archive/01.flac"]:
-   ├── Origin A: { root: "C:/Music", path: "C:/Music/LinkA/01.flac", source: "C:/Music/LinkA/01.flac" }
-   └── Origin B: { root: "C:/Music", path: "C:/Music/LinkB/01.flac", source: "C:/Music/LinkB/01.flac" }
+[Reconciliation Scan of Root R]
+   │
+   ├── Build Protected Path Set:
+   │     1. Any origin whose `discovery_path` has a component prefix matching any directory in
+   │        `discovery.inaccessible_directories` (using std::path::Component boundary matching).
+   │     2. Any origin whose `discovery_path` matches an entry in `discovery.issues`.
+   │     3. Any origin whose canonical target failed metadata extraction (`extraction_failures`).
+   │
+   └── Reconciliation Decision for Origin O (where O.discovery_root == R):
+         ├── O is observed in current clean scan ──► Keep / Update Origin
+         ├── O is in Protected Path Set          ──► PRESERVE ORIGIN (Protected from deletion)
+         └── O is In-Scope AND NOT Observed AND NOT Protected ──► Safely Remove Origin
 ```
 
-### 4.3 Reconciliation Contract for Granular Origins
+### 4.3 Multi-Origin Scenarios & Deterministic Lifecycle
 
-When reconciling a directory scan for root $R$:
-
-1. **Partition Existing Origins:**
-   * For every indexed track $T$, partition `track_origins[T]` into origins belonging to root $R$ vs origins belonging to other roots $R' \neq R$.
-2. **Diff Root Origins:**
-   * Let $\text{Observed}(R, T)$ be the set of `discovery_paths` observed for $T$ during the current scan of $R$.
-   * Remove any origin in `track_origins[T]` where $\text{discovery\_root} == R$ and $\text{discovery\_path} \notin \text{Observed}(R, T)$ (unless protected by an unobserved/error condition).
-   * Insert all newly observed origins for $(R, T)$.
-3. **Source Path Selection & Fallback:**
-   * If the origin providing `track.file_path` is removed, but other origins remain for $T$ (either in $R$ or other roots $R'$), update `track.file_path` to the `source_path` of an active, remaining origin (preferring direct root paths over symlink paths).
-4. **Final Pruning Rule:**
-   * If $\vert{}\text{track\_origins}[T]\vert{} == 0$, track $T$ is completely removed from `self.tracks`, triggering cascading album and artist cleanup.
-   * If $\vert{}\text{track\_origins}[T]\vert{} \ge 1$, track $T$ is preserved, ensuring external symlink deletion does not delete tracks that are still discovered through other paths or roots.
+| Scenario | Reconciliation Behavior | Invariant Impact |
+| :--- | :--- | :--- |
+| **Multiple symlinks to same target** | Each link generates a distinct `DiscoveryOrigin`. Track is indexed once under canonical `TrackId`. | `track_origins[id]` holds $N$ origins. |
+| **Removal of one symlink (sibling remains)** | The disappeared link's origin is removed from `track_origins[id]`. Remaining origin persists; track remains indexed. | Invariant 4 satisfied ($\vert{}\text{track\_origins}[id]\vert{} \ge 1$). |
+| **Source-Path Fallback Selection** | If the origin matching `track.file_path` disappears, `track.file_path` is updated to the `source_path` of a surviving origin (preferring direct root paths over symlinks). | Invariant 4 preserved without playback failure. |
+| **Inaccessible Directory Encountered** | Origins under inaccessible subtrees are marked Protected and preserved. | Zero false-positive deletions during disk unmount or permission denial. |
+| **Final Origin Disappears** | When $\vert{}\text{track\_origins}[id]\vert{} == 0$, the `Track` is purged from `self.tracks`, cascading to albums and artists. | Invariants 1, 2, 3, and 4 maintained. |
 
 ---
 
-## 5. Authoritative vs. Sparse Metadata Merge & Replacement Semantics
+## 5. Metadata Provenance & Authoritative Replacement Semantics
 
-### 5.1 The Metadata Staleness Problem
+### 5.1 Field-Level Provenance & Conflict Ranking
 
-A pure set-union merge policy prevents accidental erasure on sparse extraction, but causes stale metadata to persist indefinitely (e.g. if an album originally tagged with `[Artist A, Artist B]` is retagged authoritatively to `[Artist A]`, set-union would keep `Artist B` forever).
-
-### 5.2 Metadata Completeness Model
+To allow authoritative tag updates to remove obsolete associations while preventing sparse extractions from accidentally wiping richer existing metadata, we introduce field-level metadata provenance:
 
 ```rust
-/// Describes the provenance and completeness of incoming entity metadata.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Provenance level of an extracted metadata property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MetadataProvenance {
-    /// Authoritative tag explicitly present in the scanned audio container.
-    Authoritative,
-    /// Fallback tag synthesized from track artist or directory name when primary tag is missing.
-    Fallback,
     /// Partial or unverified tag extracted during sparse probing.
-    Partial,
+    Partial = 0,
+    /// Fallback tag synthesized from track artist or directory name when primary tag is missing.
+    Fallback = 1,
+    /// Authoritative tag explicitly present in the scanned audio container.
+    Authoritative = 2,
+}
+
+/// A metadata property bundled with its extraction provenance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProvenancedField<T> {
+    /// The container tag authoritatively contained this value.
+    Authoritative(T),
+    /// The value was synthesized via fallback logic (e.g. track artist used for album).
+    Fallback(T),
+    /// The tag was not present or unavailable in the scanned container.
+    Unavailable,
 }
 ```
 
-### 5.3 Deterministic Merge & Replacement Rules
+**Conflict Resolution Hierarchy:**
 
-* **Rule 1: Album Artist Credits (`Album.artists`)**
-  * **Authoritative Tag Update:** When a track with `AudioTags.album_artist = Some(...)` is upserted:
-    * If existing album metadata was `Fallback` or if this upsert is part of an authoritative rescan, the album's artist association list is replaced by the authoritative artist list:
-      $$\text{album.artists} = \text{incoming.artists}$$
-    * Any artist previously credited on the album that is no longer in `incoming.artists` has its `album_artists` reference removed and is pruned from `self.artists` if total references drop to zero.
-  * **Sparse / Missing Tag:** When an incoming track has `AudioTags.album_artist = None` (falling back to track artist):
-    * Do not replace existing album artists; preserve existing `album.artists` to avoid overwriting a verified compilation/album artist tag.
-* **Rule 2: Scalar Fields (`release_year`, `artwork_uri`)**
-  * **Incoming `Some(val)` vs. Existing `None`:** Adopt incoming `Some(val)`.
-  * **Incoming `Some(new_val)` vs. Existing `Some(old_val)`:** When incoming metadata is `Authoritative`, replace with `new_val`.
-  * **Incoming `None` vs. Existing `Some(old_val)`:** Retain existing `Some(old_val)` (non-destructive preservation).
-* **Rule 3: Single-Upsert Duplicate Entities**
-  * If an upsert payload supplies duplicate `ArtistId` instances, they are deduplicated deterministically via set unification prior to validation.
+$$\text{Authoritative} > \text{Fallback} > \text{Partial}$$
+
+An incoming field replaces an existing field if and only if the incoming provenance is strictly greater than or equal to the existing field's recorded provenance.
+
+### 5.2 Field-by-Field Replacement Rules
+
+1. **Album Artist Associations (`Album.artists`)**
+   * **Incoming `Authoritative(Vec<ArtistId>)`:**
+     * Replaces existing album artist associations. Obsolete artists no longer present in incoming list are removed from `self.album_artists`.
+     * Prunes removed artists from `self.artists` if and only if their total reference count ($\text{track\_artists} + \text{album\_artists}$) drops to zero.
+   * **Incoming `Fallback(Vec<ArtistId>)`:**
+     * Only updates album artists if existing album metadata is currently `Fallback` or unset. Never overwrites existing `Authoritative` album artists.
+   * **Incoming `Unavailable`:**
+     * Preserves existing `album.artists` non-destructively. Missing tags on a single rescan track cannot erase previously verified compilation or album artist tags.
+2. **Track Artist Associations (`Track.artists`)**
+   * **Incoming `Authoritative(Vec<ArtistId>)`:**
+     * Replaces track performing artists. Obsolete artists removed from `self.track_artists[art_id]`.
+     * Cascadingly prunes artists whose total references drop to zero.
+   * **Incoming `Unavailable` / `Partial`:**
+     * Preserves existing track artist associations.
+3. **Release Year (`Album.release_year` / `Track.year`)**
+   * `Authoritative(Some(year))` $\rightarrow$ Replaces existing value with `Some(year)`.
+   * `Authoritative(None)` $\rightarrow$ Explicit tag removal: clears existing value to `None`.
+   * `Unavailable` $\rightarrow$ Preserves existing value non-destructively.
+4. **Artwork URI (`Album.artwork_uri`)**
+   * `Authoritative(Some(uri))` $\rightarrow$ Replaces existing URI with `Some(uri)`.
+   * `Authoritative(None)` $\rightarrow$ Explicit artwork removal: clears existing URI to `None`.
+   * `Unavailable` $\rightarrow$ Preserves existing URI non-destructively.
 
 ---
 
@@ -200,7 +227,7 @@ pub enum MetadataProvenance {
               │
               ▼
    Album exists in index?
-      ├── YES ──► Apply Section 5 replacement/merge & attach track to album_tracks
+      ├── YES ──► Apply Section 5 replacement rules & attach track to album_tracks
       └── NO  ──► Insert Album into self.albums, register album_artists, attach track
               │
               ▼
@@ -228,20 +255,20 @@ pub enum MetadataProvenance {
 
 ## 7. Transactional Reconciliation Design ($\text{Validate} \rightarrow \text{Plan} \rightarrow \text{Invariant-Check} \rightarrow \text{Swap}$)
 
-### 7.1 Selected Strategy: Staged Index + Atomic State Replacement
+### 7.1 Architecture & State Replacement Semantics
 
-To guarantee atomicity without error-prone in-place rollbacks:
+To guarantee that validation or planning failures leave zero partial mutations:
 
 1. `let mut staged = self.clone();`
-2. Apply all planned removals, updates, insertions, and origin adjustments to `staged`.
+2. Execute all planned removals, updates, insertions, and origin adjustments against `staged`.
 3. Verify Invariants 1, 2, 3, and 4 across the entire `staged` index.
 4. If validation or invariant checks fail, drop `staged` (original index remains completely untouched).
 5. If and only if all checks succeed: `std::mem::swap(self, &mut staged)`.
 
-### 7.2 Peak Memory & Thread Safety
+### 7.2 Concurrency & Memory Clarifications
 
-* **Memory Overhead:** Staging index allocation doubles peak memory during reconciliation. A baseline catalog of 100,000 tracks is estimated at $\sim 50\text{ MB}$ base ($\sim 100\text{ MB}$ peak during rescan). This is a planning assumption and will be benchmarked during implementation.
-* **Thread Safety:** `LibraryIndex` is a single-threaded in-memory domain catalog. During mutation, no concurrent readers access the instance. In Phase 6, thread-safe access will be governed by standard synchronization wrappers (`Arc<RwLock<LibraryIndex>>`).
+* **All-or-Nothing Replacement (Not Concurrency-Atomic):** `std::mem::swap` provides an all-or-nothing state replacement under exclusive mutable borrow (`&mut self`). It is not a lock-free or multi-threaded atomic primitive. Single-threaded domain index mutations must have exclusive access. Thread synchronization in Phase 6 will be managed at the coordinator boundary (e.g. `Arc<RwLock<LibraryIndex>>`).
+* **Memory Trade-Off:** Cloning the catalog for staging doubles peak memory during rescan. A baseline catalog of 100,000 tracks is estimated at $\sim 50\text{ MB}$ base ($\sim 100\text{ MB}$ peak during rescan). This is documented as a planning assumption and will be benchmarked during implementation.
 
 ---
 
@@ -272,13 +299,13 @@ pub fn search(&self, query: &str) -> Vec<&Track>
 | :--- | :--- | :--- |
 | **Path-Level Origin Removal** | Two symlinks in same root target same file; remove one symlink; rescan; verify track survives and active origin updates. | Invariant 4 (Non-Empty Origins) |
 | **Source Path Fallback** | Original source symlink removed while second symlink remains; verify `track.file_path` updates to active surviving path. | Invariant 4 & Playback Integrity |
+| **Inaccessible Subdirectory Safety** | Files under an inaccessible directory are marked Protected; rescan preserves their origins without deletion. | Reconciliation Safeguard |
 | **Multi-Root Origin Survival** | File discovered in Root A and Root B; rescan Root A with file deleted; verify track survives via Root B origin. | Multi-Root Consistency |
 | **Album Lifecycle: Final Track** | Remove final track of an album; verify album is purged from `self.albums` and `self.album_tracks`. | Invariant 1 (Album Existence) |
 | **Cascading Artist Pruning** | Artist on track and album; remove track (artist survives via album); remove album track (album and artist both purged). | Invariants 1 & 2 |
-| **Authoritative Artist Replacement** | Album artist credits update from `[A, B]` to `[A]`; verify `B` is removed from album and pruned if unreferenced. | Invariant 2 & Authoritative Merge |
-| **Sparse Tag Preservation** | Rescan track with missing album artist tag does not wipe existing richer album artist record. | Non-Destructive Fallback |
+| **Authoritative Artist Replacement** | Album artist credits update authoritatively from `[A, B]` to `[A]`; verify `B` is purged from album and pruned if unreferenced. | Invariant 2 & Authoritative Merge |
+| **Sparse Tag Preservation** | Rescan track with missing album artist tag (`Unavailable`) does not wipe existing richer album artist record. | Non-Destructive Fallback |
 | **Reconciliation Atomicity** | Injected validation failure on track #3 of 5 during rescan leaves index completely untouched. | Transactional Atomicity |
-| **Reconciliation Validation** | Upsert with mismatched `AlbumId` or missing `ArtistId` returns `Err(LibraryIndexError)` and zero mutations. | Referential Integrity |
 | **Search Deterministic Tie-Breaker** | Tracks with identical lowercase titles (e.g. `"SONG"` and `"song"`) sort deterministically via `TrackId`. | Deterministic Search |
 
 ---
@@ -294,6 +321,6 @@ pub fn search(&self, query: &str) -> Vec<&Track>
 ```rust
 pub use index::{
     DiscoveryOrigin, LibraryIndex, LibraryIndexError, MetadataProvenance,
-    ReconciliationReport, UpsertTrackResult,
+    ProvenancedField, ReconciliationReport, UpsertTrackResult,
 };
 ```
