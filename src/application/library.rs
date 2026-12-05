@@ -1,4 +1,4 @@
-﻿//! # SONAR — Library Application Service
+//! # SONAR — Library Application Service
 //!
 //! Orchestrates filesystem discovery, container metadata extraction, and
 //! in-memory index reconciliation into a unified, thread-safe application service.
@@ -134,9 +134,17 @@ impl LibraryService {
 
         // 3. Staged atomic reconciliation
         let (report, total_tracks, total_albums, total_artists) = {
-            let mut index_guard = self.index.write().map_err(|_| LibraryServiceError::LockPoisoned)?;
+            let mut index_guard = self
+                .index
+                .write()
+                .map_err(|_| LibraryServiceError::LockPoisoned)?;
             let rep = index_guard.reconcile(&discovery, extracted, &failures)?;
-            (rep, index_guard.track_count(), index_guard.album_count(), index_guard.artist_count())
+            (
+                rep,
+                index_guard.track_count(),
+                index_guard.album_count(),
+                index_guard.artist_count(),
+            )
         };
 
         let elapsed = start_time.elapsed().as_millis() as u64;

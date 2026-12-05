@@ -1,4 +1,4 @@
-﻿//! # SONAR — Cross-Language Data Transfer Objects (DTOs)
+//! # SONAR — Cross-Language Data Transfer Objects (DTOs)
 //!
 //! Strongly-typed, owned value types crossing the Flutter Rust Bridge boundary.
 //! Designed in strict conformance with `docs/architecture/DTO-SPECIFICATION.md`.

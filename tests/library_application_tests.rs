@@ -1,4 +1,4 @@
-﻿//! # SONAR — Library Application & Bridge Integration Tests (B5)
+//! # SONAR — Library Application & Bridge Integration Tests (B5)
 //!
 //! Validates end-to-end coordination between LibraryService, BridgeService,
 //! and PlaybackCoordinator:
@@ -16,7 +16,9 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn fixtures_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
 }
 
 fn create_temp_test_dir(prefix: &str) -> PathBuf {
@@ -38,8 +40,14 @@ fn test_library_service_direct_scan_and_queries() {
         .scan_directory(&fixtures)
         .expect("Scanning fixtures directory must succeed");
 
-    assert!(summary.files_discovered >= 4, "Expected at least 4 audio fixtures");
-    assert!(summary.files_extracted >= 4, "Expected extracted fixtures count >= 4");
+    assert!(
+        summary.files_discovered >= 4,
+        "Expected at least 4 audio fixtures"
+    );
+    assert!(
+        summary.files_extracted >= 4,
+        "Expected extracted fixtures count >= 4"
+    );
     assert_eq!(summary.extraction_failures, 0);
     assert!(summary.total_tracks >= 4);
 
@@ -59,7 +67,9 @@ fn test_library_service_direct_scan_and_queries() {
     assert!(!search_results.is_empty());
 
     // Invariant check
-    service.verify_invariants().expect("Invariants must hold after fixtures scan");
+    service
+        .verify_invariants()
+        .expect("Invariants must hold after fixtures scan");
 }
 
 #[test]
@@ -101,7 +111,9 @@ fn test_library_service_empty_and_partial_scan_outcomes() {
     assert_eq!(mixed_summary.extraction_failures, 1);
     assert_eq!(mixed_summary.total_tracks, 1);
 
-    service.verify_invariants().expect("Invariants must hold after partial scan");
+    service
+        .verify_invariants()
+        .expect("Invariants must hold after partial scan");
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
@@ -155,11 +167,7 @@ mod bridge_tests {
             .expect("Handoff track to playback coordinator must succeed");
         assert!(play_snap.current_track.is_some());
 
-        let current_norm = play_snap
-            .current_track
-            .unwrap()
-            .id
-            .replace('\\', "/");
+        let current_norm = play_snap.current_track.unwrap().id.replace('\\', "/");
         let expected_norm = wav_track.id.replace('\\', "/");
         assert_eq!(current_norm, expected_norm);
 

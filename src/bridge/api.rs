@@ -1,4 +1,4 @@
-﻿//! # SONAR — Bridge Public API
+//! # SONAR — Bridge Public API
 //!
 //! Application-facing entry points exposed to Flutter through FRB v2.
 //! Designed in strict conformance with `APPLICATION-CONTRACT.md` and `BRIDGE-CONTRACT.md`.
