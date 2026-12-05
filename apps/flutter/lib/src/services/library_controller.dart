@@ -68,16 +68,15 @@ class LibraryController extends ValueNotifier<LibraryState> {
 
   /// Refreshes all cached library entities from the backend.
   Future<void> refresh() async {
+    if (kIsWeb) return;
     try {
       final tracks = await bridgeGetLibraryTracks();
       final albums = await bridgeGetLibraryAlbums();
       final artists = await bridgeGetLibraryArtists();
-
       List<LibraryTrackDto> searchResults = value.searchResults;
       if (value.isSearching) {
         searchResults = await bridgeSearchLibrary(query: value.searchQuery);
       }
-
       value = value.copyWith(
         tracks: tracks,
         albums: albums,
@@ -93,15 +92,18 @@ class LibraryController extends ValueNotifier<LibraryState> {
   Future<void> scanDirectory(String path) async {
     final trimmed = path.trim();
     if (trimmed.isEmpty || value.isScanning) return;
-
+    if (kIsWeb) {
+      value = value.copyWith(
+        scanError: 'Filesystem directory scanning requires a native desktop environment.',
+      );
+      return;
+    }
     value = value.copyWith(isScanning: true, clearScanError: true);
-
     try {
       final result = await bridgeScanDirectory(path: trimmed);
       final tracks = await bridgeGetLibraryTracks();
       final albums = await bridgeGetLibraryAlbums();
       final artists = await bridgeGetLibraryArtists();
-
       value = value.copyWith(
         isScanning: false,
         lastScanResult: result,
@@ -126,7 +128,10 @@ class LibraryController extends ValueNotifier<LibraryState> {
       value = value.copyWith(searchQuery: '', searchResults: const []);
       return;
     }
-
+    if (kIsWeb) {
+      value = value.copyWith(searchQuery: query);
+      return;
+    }
     try {
       final results = await bridgeSearchLibrary(query: trimmed);
       value = value.copyWith(
@@ -145,6 +150,7 @@ class LibraryController extends ValueNotifier<LibraryState> {
 
   /// Replaces active playback queue with a single track and starts playback.
   Future<void> playTrack(String trackId, AudioController audioController) async {
+    if (kIsWeb) return;
     try {
       await bridgePlayTrack(trackId: trackId);
       audioController.refreshSnapshot();
@@ -155,6 +161,7 @@ class LibraryController extends ValueNotifier<LibraryState> {
 
   /// Replaces active playback queue with an entire album and starts playback with track 1.
   Future<void> playAlbum(String albumId, AudioController audioController) async {
+    if (kIsWeb) return;
     try {
       await bridgePlayAlbum(albumId: albumId);
       audioController.refreshSnapshot();
@@ -165,6 +172,7 @@ class LibraryController extends ValueNotifier<LibraryState> {
 
   /// Appends a track to the active playback queue.
   Future<void> addTrackToQueue(String trackId, AudioController audioController) async {
+    if (kIsWeb) return;
     try {
       await bridgeAddTrackToQueue(trackId: trackId);
       audioController.refreshSnapshot();
@@ -175,6 +183,7 @@ class LibraryController extends ValueNotifier<LibraryState> {
 
   /// Appends all tracks in an album to the active playback queue.
   Future<void> addAlbumToQueue(String albumId, AudioController audioController) async {
+    if (kIsWeb) return;
     try {
       await bridgeAddAlbumToQueue(albumId: albumId);
       audioController.refreshSnapshot();

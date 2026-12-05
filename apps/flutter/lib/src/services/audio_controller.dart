@@ -7,6 +7,7 @@ import '../rust/frb_generated.dart';
 /// Presentation state for the SONAR player.
 class AudioPlayerState {
   final bool isInitialized;
+  final bool isWebPlatform;
   final String? banner;
   final PlaybackSnapshotDto? snapshot;
   final VisualizerFrameDto? visualizerFrame;
@@ -15,6 +16,7 @@ class AudioPlayerState {
 
   const AudioPlayerState({
     this.isInitialized = false,
+    this.isWebPlatform = false,
     this.banner,
     this.snapshot,
     this.visualizerFrame,
@@ -24,6 +26,7 @@ class AudioPlayerState {
 
   AudioPlayerState copyWith({
     bool? isInitialized,
+    bool? isWebPlatform,
     String? banner,
     PlaybackSnapshotDto? snapshot,
     VisualizerFrameDto? visualizerFrame,
@@ -33,6 +36,7 @@ class AudioPlayerState {
   }) {
     return AudioPlayerState(
       isInitialized: isInitialized ?? this.isInitialized,
+      isWebPlatform: isWebPlatform ?? this.isWebPlatform,
       banner: banner ?? this.banner,
       snapshot: snapshot ?? this.snapshot,
       visualizerFrame: visualizerFrame ?? this.visualizerFrame,
@@ -52,29 +56,35 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
 
   /// Initializes FRB dynamic library and starts the SONAR engine coordinator.
   Future<void> initialize() async {
-    try {
-      value = value.copyWith(isLoading: true, clearError: true);
-      // Initialize FRB FFI bindings if not already loaded
-      try {
-        await RustLib.init();
-      } catch (e) {
-        // RustLib may already be initialized in test or hot restart environments
-      }
+    value = value.copyWith(isLoading: true, clearError: true);
 
+    // Handle Flutter Web platform boundary: native audio engine and FFI are unavailable
+    if (kIsWeb) {
+      value = value.copyWith(
+        isInitialized: false,
+        isWebPlatform: true,
+        isLoading: false,
+        banner: 'SONAR Web Preview (Native Audio Engine unavailable in browser sandbox)',
+      );
+      return;
+    }
+
+    try {
+      // Initialize FRB FFI bindings on native platform
+      await RustLib.init();
       final bannerStr = bridgeVersion();
       bridgeInit();
-
       final initialSnapshot = bridgeGetSnapshot();
       final initialVisualizer = bridgeGetVisualizerFrame();
 
       value = value.copyWith(
         isInitialized: true,
+        isWebPlatform: false,
         banner: bannerStr,
         snapshot: initialSnapshot,
         visualizerFrame: initialVisualizer,
         isLoading: false,
       );
-
       _startTimers();
     } catch (e, stack) {
       debugPrint('Engine init error: $e\n$stack');
@@ -116,6 +126,12 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
   /// Loads an audio file from the specified local path.
   Future<void> loadFile(String path) async {
     if (path.trim().isEmpty) return;
+    if (kIsWeb || !value.isInitialized) {
+      value = value.copyWith(
+        errorMessage: 'Local audio file loading requires a native desktop environment.',
+      );
+      return;
+    }
     try {
       value = value.copyWith(isLoading: true, clearError: true);
       final snapshot = await bridgeLoadFile(path: path);
@@ -134,6 +150,10 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
 
   /// Starts or resumes playback.
   Future<void> play() async {
+    if (kIsWeb || !value.isInitialized) {
+      value = value.copyWith(errorMessage: 'Playback requires native audio hardware.');
+      return;
+    }
     try {
       await bridgePlay();
     } catch (e) {
@@ -143,6 +163,7 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
 
   /// Pauses playback.
   Future<void> pause() async {
+    if (kIsWeb || !value.isInitialized) return;
     try {
       await bridgePause();
     } catch (e) {
@@ -152,6 +173,10 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
 
   /// Toggles between play and pause.
   Future<void> togglePlayPause() async {
+    if (kIsWeb || !value.isInitialized) {
+      value = value.copyWith(errorMessage: 'Playback requires native audio hardware.');
+      return;
+    }
     try {
       await bridgeTogglePlayPause();
     } catch (e) {
@@ -161,6 +186,7 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
 
   /// Stops playback.
   Future<void> stop() async {
+    if (kIsWeb || !value.isInitialized) return;
     try {
       await bridgeStop();
     } catch (e) {
@@ -170,6 +196,7 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
 
   /// Sets playback volume (0.0 to 1.0).
   Future<void> setVolume(double volume) async {
+    if (kIsWeb || !value.isInitialized) return;
     try {
       await bridgeSetVolume(volume: volume);
     } catch (e) {
@@ -179,6 +206,7 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
 
   /// Toggles mute.
   Future<void> toggleMute() async {
+    if (kIsWeb || !value.isInitialized) return;
     try {
       await bridgeToggleMute();
     } catch (e) {
@@ -186,8 +214,7 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
     }
   }
 
-  /// Clears the active error message.
-    /// Immediately fetches an instantaneous snapshot without waiting for the next timer cycle.
+  /// Immediately fetches an instantaneous snapshot without waiting for the next timer cycle.
   void refreshSnapshot() {
     if (_disposed || !value.isInitialized) return;
     try {
@@ -198,6 +225,7 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
     }
   }
 
+  /// Clears the active error message.
   void clearError() {
     value = value.copyWith(clearError: true);
   }
@@ -207,9 +235,11 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
     _disposed = true;
     _telemetryTimer?.cancel();
     _visualizerTimer?.cancel();
-    try {
-      bridgeShutdown();
-    } catch (_) {}
+    if (!kIsWeb && value.isInitialized) {
+      try {
+        bridgeShutdown();
+      } catch (_) {}
+    }
     super.dispose();
   }
 }

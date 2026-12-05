@@ -54,7 +54,9 @@ class _SonarPlayerScreenState extends State<SonarPlayerScreen> {
     _controller = AudioController();
     _libraryController = LibraryController();
     _controller.initialize().then((_) {
-      _libraryController.refresh();
+      if (_controller.value.isInitialized) {
+        _libraryController.refresh();
+      }
     });
   }
 
@@ -81,16 +83,21 @@ class _SonarPlayerScreenState extends State<SonarPlayerScreen> {
             ValueListenableBuilder<AudioPlayerState>(
               valueListenable: _controller,
               builder: (context, state, _) {
+                final label = state.isInitialized
+                    ? 'ENGINE READY'
+                    : (state.isWebPlatform ? 'WEB PREVIEW' : 'STARTING...');
+                final color = state.isInitialized
+                    ? Colors.teal
+                    : (state.isWebPlatform ? Colors.blueGrey : Colors.orange);
+
                 return Chip(
                   label: Text(
-                    state.isInitialized ? 'ENGINE READY' : 'STARTING...',
+                    label,
                     style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
                   ),
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
-                  backgroundColor: state.isInitialized
-                      ? Colors.teal.withValues(alpha: 0.2)
-                      : Colors.orange.withValues(alpha: 0.2),
+                  backgroundColor: color.withValues(alpha: 0.2),
                 );
               },
             ),
@@ -101,8 +108,11 @@ class _SonarPlayerScreenState extends State<SonarPlayerScreen> {
             icon: const Icon(Icons.refresh),
             tooltip: 'Re-initialize Engine',
             onPressed: () {
-              _controller.initialize();
-              _libraryController.refresh();
+              _controller.initialize().then((_) {
+                if (_controller.value.isInitialized) {
+                  _libraryController.refresh();
+                }
+              });
             },
           ),
         ],
