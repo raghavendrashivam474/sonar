@@ -1,4 +1,4 @@
-//! # SONAR — Local Audio File Discovery (S6.3.1)
+﻿//! # SONAR — Local Audio File Discovery (S6.3.1)
 //!
 //! Performs recursive, fault-tolerant directory traversal to discover candidate
 //! local audio files matching SONAR's verified decoding capabilities.
@@ -864,5 +864,98 @@ mod tests {
             result.issues[0].kind,
             DiscoveryIssueKind::InaccessibleDirectory
         );
+    }
+}
+#[cfg(test)]
+mod symlink_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir_for(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("sonar_s6_3_symlink_{label}_{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn create_file_symlink(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).is_ok()
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(target, link).is_ok()
+        }
+    }
+
+    #[test]
+    fn test_file_symlink_resolves_to_canonical_target_and_deduplicates() {
+        let root = temp_dir_for("dedup");
+        let real = root.join("real_song.flac");
+        fs::write(&real, b"fLaC_SYMLINK_FIXTURE").unwrap();
+
+        let link_created = create_file_symlink(&real, &root.join("alias_song.flac"));
+        let result = discover_audio_files(&root).expect("scan with symlink should succeed");
+        let _ = fs::remove_dir_all(&root);
+
+        // The real file is always discovered exactly once.
+        assert_eq!(result.stats.audio_files_discovered, 1);
+        assert_eq!(result.discovered_files.len(), 1);
+        assert!(result.discovered_files[0]
+            .normalized_path
+            .ends_with("real_song.flac"));
+
+        if link_created {
+            // A symlink pointing to a file (not a directory) is followed via
+            // metadata, canonicalized to its target, and deduplicated within
+            // the same scan instead of producing a second library candidate.
+            assert_eq!(result.stats.duplicate_files_skipped, 1);
+            assert_eq!(result.status, DiscoveryCompletionStatus::CompletedCleanly);
+        } else {
+            // Environments without symlink-creation privileges (e.g. Windows
+            // without Developer Mode) still discover the real file.
+            assert_eq!(result.stats.duplicate_files_skipped, 0);
+        }
+    }
+
+    #[test]
+    fn test_dangling_symlink_recorded_as_issue_without_aborting_scan() {
+        let root = temp_dir_for("dangling");
+        fs::write(root.join("good_song.mp3"), b"ID3_SYMLINK_FIXTURE").unwrap();
+
+        let missing_target = root.join("missing_target.flac");
+        let link_created = create_file_symlink(&missing_target, &root.join("dangling.flac"));
+
+        let result =
+            discover_audio_files(&root).expect("scan with dangling symlink should succeed");
+        let _ = fs::remove_dir_all(&root);
+
+        // The valid sibling file is discovered regardless of the dangling link.
+        assert_eq!(result.stats.audio_files_discovered, 1);
+        assert!(result
+            .discovered_files
+            .iter()
+            .any(|f| f.normalized_path.ends_with("good_song.mp3")));
+
+        if link_created {
+            // Metadata resolution of the dangling symlink fails and is recorded
+            // as a structured, non-fatal issue; traversal is unaffected.
+            assert_eq!(result.stats.errors_encountered, 1);
+            assert_eq!(result.issues.len(), 1);
+            assert_eq!(
+                result.issues[0].kind,
+                DiscoveryIssueKind::EntryMetadataError
+            );
+            assert_eq!(
+                result.status,
+                DiscoveryCompletionStatus::CompletedWithIssues
+            );
+        } else {
+            assert_eq!(result.status, DiscoveryCompletionStatus::CompletedCleanly);
+        }
     }
 }
