@@ -24,6 +24,7 @@ pub trait PlaybackDataSource: Send {
 }
 
 /// The core playback coordinator managing active stream lifecycle and workers.
+#[cfg_attr(feature = "flutter", flutter_rust_bridge::frb(opaque))]
 pub struct PlaybackController {
     state: PlaybackState,
     current_path: Option<PathBuf>,

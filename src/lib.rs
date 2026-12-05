@@ -9,7 +9,12 @@
 //! inspection, and diagnostic reporting.
 //!
 //! Sprint S3 introduces audio file decoding and PCM pipeline via Symphonia.
+//!
+//! Sprint S6.1 introduces music domain models, identifiers, and queue foundation.
+//!
+//! Sprint S6.2 introduces application orchestration & queue integration.
 
+pub mod application;
 pub mod audio;
 #[cfg(feature = "flutter")]
 pub mod bridge;
@@ -29,7 +34,7 @@ pub mod visualization;
 mod frb_generated;
 
 /// Current operational sprint of the SONAR engine.
-pub const SPRINT_ID: &str = "SONAR-S6.1";
+pub const SPRINT_ID: &str = "SONAR-S6.2";
 
 /// SONAR package version string.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -38,7 +43,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[must_use]
 pub fn banner() -> String {
     format!(
-        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Realtime Audio Playback & Terminal Experience Operational",
+        "SONAR v{} [{}] — Performance Terminal Music Player\nStatus: Application Orchestration & Queue Integration Operational",
         VERSION, SPRINT_ID
     )
 }
