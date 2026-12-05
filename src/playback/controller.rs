@@ -1,4 +1,4 @@
-//! # SONAR — Playback Controller & Data Source Contract
+﻿//! # SONAR — Playback Controller & Data Source Contract
 //!
 //! Orchestrates the decoder worker, audio sink, and real-time playback state machine.
 
@@ -57,6 +57,43 @@ impl PlaybackController {
     /// Registers an optional channel sender to tap mono PCM frames for visualization.
     pub fn set_analysis_sender(&mut self, tx: SyncSender<Vec<f32>>) {
         self.mono_analysis_tx = Some(tx);
+    }
+
+    /// Loads a local audio file using an explicit [`AudioSink`] (e.g. [`MockAudioSink`] for CI).
+    pub fn load_file_with_sink<P: AsRef<Path>>(
+        &mut self,
+        path: P,
+        sink: Box<dyn AudioSink>,
+    ) -> Result<(), String> {
+        let path_buf = path.as_ref().to_path_buf();
+        self.stop_current();
+        self.state = PlaybackState::Loading;
+
+        let output_fmt = sink.output_format().clone();
+        let cap = capacity_for_duration(
+            output_fmt.sample_rate,
+            output_fmt.channels,
+            DEFAULT_BUFFER_DURATION_MS,
+        );
+        let (producer, _consumer, monitor) = new_spsc_buffer(cap);
+
+        let (worker, probed_meta) = DecoderWorker::spawn_file(
+            &path_buf,
+            output_fmt,
+            producer,
+            self.mono_analysis_tx.clone(),
+        )
+        .map_err(|e| e.to_string())?;
+
+        self.current_path = Some(path_buf);
+        self.metadata = Some(probed_meta);
+        self.worker = Some(worker);
+        self.sink = Some(sink);
+        self.monitor = Some(monitor);
+        self.rendered_frames = 0;
+        self.state = PlaybackState::Ready;
+
+        Ok(())
     }
 
     /// Loads a local audio file and negotiates the audio stream.
