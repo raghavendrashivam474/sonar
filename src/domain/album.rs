@@ -1,4 +1,4 @@
-//! # SONAR — Album Domain Model
+﻿//! # SONAR — Album Domain Model
 //!
 //! Represents a collection of music tracks.
 
@@ -51,11 +51,9 @@ impl Album {
     /// Derives a deterministic, collision-resistant [`AlbumId`] from an album title
     /// and an optional artist name.
     ///
-    /// To prevent collisions between different artists releasing albums with identical
-    /// titles (e.g. "Greatest Hits"), the identifier incorporates the artist name
-    /// as a composite key: `"{artist_name}::{album_title}"`.
-    ///
-    /// If no artist name is available (or if blank), the album title alone is used.
+    /// Uses length-prefixed namespacing to prevent delimiter collisions and cross-namespace spoofing:
+    /// - With artist: `"A:<artist_len>:<artist><title_len>:<title>"`
+    /// - Without artist: `"N:<title_len>:<title>"`
     ///
     /// # Errors
     /// Returns [`ValidationError`] if `album_title` is empty or whitespace-only.
@@ -77,8 +75,20 @@ impl Album {
 
         let artist_trimmed = artist_name.map(str::trim).filter(|s| !s.is_empty());
         match artist_trimmed {
-            Some(artist) => AlbumId::new(format!("{artist}::{trimmed_title}")),
-            None => AlbumId::new(trimmed_title),
+            Some(artist) => {
+                let id_str = format!(
+                    "A:{}:{}{}:{}",
+                    artist.len(),
+                    artist,
+                    trimmed_title.len(),
+                    trimmed_title
+                );
+                AlbumId::new(id_str)
+            }
+            None => {
+                let id_str = format!("N:{}:{}", trimmed_title.len(), trimmed_title);
+                AlbumId::new(id_str)
+            }
         }
     }
 
@@ -210,9 +220,9 @@ mod tests {
         let id_foo = Album::derive_id("Greatest Hits", Some("Foo Fighters")).unwrap();
         let id_unknown = Album::derive_id("Greatest Hits", None).unwrap();
 
-        assert_eq!(id_queen.as_str(), "Queen::Greatest Hits");
-        assert_eq!(id_foo.as_str(), "Foo Fighters::Greatest Hits");
-        assert_eq!(id_unknown.as_str(), "Greatest Hits");
+        assert_eq!(id_queen.as_str(), "A:5:Queen13:Greatest Hits");
+        assert_eq!(id_foo.as_str(), "A:12:Foo Fighters13:Greatest Hits");
+        assert_eq!(id_unknown.as_str(), "N:13:Greatest Hits");
 
         assert_ne!(id_queen, id_foo);
         assert_ne!(id_queen, id_unknown);
@@ -271,7 +281,7 @@ mod tests {
             .expect("extraction succeeds")
             .expect("album is present");
 
-        assert_eq!(album.id.as_str(), "Main Creator::Masterpiece");
+        assert_eq!(album.id.as_str(), "A:12:Main Creator11:Masterpiece");
         assert_eq!(album.title, "Masterpiece");
         assert_eq!(album.artists, vec![ArtistId::new("Main Creator").unwrap()]);
         assert_eq!(album.release_year, Some(2024));
@@ -312,7 +322,7 @@ mod tests {
             .expect("extraction succeeds")
             .expect("album is present");
 
-        assert_eq!(album.id.as_str(), "Solo Artist::Solo Album");
+        assert_eq!(album.id.as_str(), "A:11:Solo Artist10:Solo Album");
         assert_eq!(album.artists, vec![ArtistId::new("Solo Artist").unwrap()]);
     }
 

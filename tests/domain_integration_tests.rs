@@ -1,4 +1,4 @@
-//! # SONAR — Domain Integration Test Suite (S6.3 Phase 4)
+﻿//! # SONAR — Domain Integration Test Suite (S6.3 Phase 4)
 //!
 //! Verifies mapping from extracted library metadata to strongly-typed domain
 //! entities (`Track`, `Artist`, `Album`), enforcing architectural safeguards:
@@ -158,8 +158,8 @@ fn test_album_identical_titles_different_artists_collision_avoidance() {
     assert_eq!(album_foo.title, "Greatest Hits");
     assert_ne!(album_queen.id, album_foo.id);
 
-    assert_eq!(album_queen.id.as_str(), "Queen::Greatest Hits");
-    assert_eq!(album_foo.id.as_str(), "Foo Fighters::Greatest Hits");
+    assert_eq!(album_queen.id.as_str(), "A:5:Queen13:Greatest Hits");
+    assert_eq!(album_foo.id.as_str(), "A:12:Foo Fighters13:Greatest Hits");
 
     // Verify track album links match their respective distinct album IDs
     assert_eq!(track_queen.album, Some(album_queen.id));
@@ -209,7 +209,7 @@ fn test_album_artist_does_not_overwrite_track_artist() {
     assert_eq!(album_artist.name, "Daft Punk");
 
     // Album identity is keyed by album artist
-    assert_eq!(album.id.as_str(), "Daft Punk::Random Access Memories");
+    assert_eq!(album.id.as_str(), "A:9:Daft Punk22:Random Access Memories");
     assert_eq!(track.album, Some(album.id));
 }
 

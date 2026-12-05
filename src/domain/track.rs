@@ -1,4 +1,4 @@
-//! # SONAR — Track Domain Model
+﻿//! # SONAR — Track Domain Model
 //!
 //! Fundamental domain representation of an individual playable music item.
 //! Completely independent of audio hardware and decoding backends.
@@ -438,10 +438,10 @@ mod tests {
         // Only track artist is recorded; album_artist did not overwrite it
         assert_eq!(track.artists.len(), 1);
         assert_eq!(track.artists[0].as_str(), "Daft Punk");
-        // Album ID incorporates album_artist ("Various Artists::Discovery")
+        // Album ID incorporates album_artist ("A:15:Various Artists9:Discovery")
         assert_eq!(
             track.album.as_ref().unwrap().as_str(),
-            "Various Artists::Discovery"
+            "A:15:Various Artists9:Discovery"
         );
         assert_eq!(track.duration, Some(Duration::from_secs(320)));
         assert_eq!(track.track_number, Some(1));
