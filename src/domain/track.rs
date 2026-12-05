@@ -4,10 +4,24 @@
 //! Completely independent of audio hardware and decoding backends.
 
 use crate::decoder::AudioFileMetadata;
+use crate::domain::album::Album;
 use crate::domain::errors::ValidationError;
 use crate::domain::identifiers::{AlbumId, ArtistId, TrackId};
+use crate::library::metadata::ExtractedFileMetadata;
 use std::path::Path;
 use std::time::Duration;
+
+/// Safely converts a floating-point seconds value to [`Duration`].
+///
+/// Returns `None` if `secs` is NaN, infinite, negative, or exceeds
+/// the maximum representable duration (`u64::MAX` seconds).
+#[must_use]
+pub fn safe_duration_from_secs_f64(secs: f64) -> Option<Duration> {
+    if !secs.is_finite() || secs < 0.0 {
+        return None;
+    }
+    Duration::try_from_secs_f64(secs).ok()
+}
 
 /// Origin and retrieval method of a playable track.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +123,6 @@ impl Track {
                 field: "track.title",
             });
         }
-
         Ok(Self {
             id,
             title,
@@ -152,6 +165,13 @@ impl Track {
         self
     }
 
+    /// Builder method to set disc number.
+    #[must_use]
+    pub fn with_disc_number(mut self, disc_number: u32) -> Self {
+        self.disc_number = Some(disc_number);
+        self
+    }
+
     /// Non-intrusive domain factory from probed audio file metadata.
     ///
     /// Uses canonical file path as the track identity and source.
@@ -160,12 +180,17 @@ impl Track {
         let fallback_title = path_obj
             .file_stem()
             .and_then(|s| s.to_str())
+            .filter(|s| !s.trim().is_empty())
             .unwrap_or("Unknown Track");
+        let title = meta
+            .tags
+            .title
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(fallback_title);
 
-        let title = meta.tags.title.as_deref().unwrap_or(fallback_title);
         let track_id = TrackId::new(&meta.file_path)?;
         let source = TrackSource::local(&meta.file_path)?;
-
         let mut track = Self::new(track_id, title, source)?;
 
         if let Some(artist_name) = &meta.tags.artist {
@@ -181,9 +206,104 @@ impl Track {
         }
 
         if let Some(secs) = meta.duration_seconds {
-            if secs >= 0.0 {
-                track = track.with_duration(Duration::from_secs_f64(secs));
+            if let Some(dur) = safe_duration_from_secs_f64(secs) {
+                track = track.with_duration(dur);
             }
+        }
+
+        if let Some(tn) = meta.tags.track_number {
+            track = track.with_track_number(tn);
+        }
+
+        if let Some(dn) = meta.tags.disc_number {
+            track = track.with_disc_number(dn);
+        }
+
+        Ok(track)
+    }
+
+    /// Constructs a [`Track`] from library [`ExtractedFileMetadata`].
+    ///
+    /// Preserves strict separation between location-based identity and OS playback access:
+    /// - **Identity (`Track.id`):** Derived from `extracted.discovered.normalized_path`.
+    /// - **Playback access (`Track.source`):** Derived from `extracted.discovered.original_path`.
+    ///
+    /// Enforces:
+    /// - Filename stem fallback if the title tag is absent or blank.
+    /// - Non-overwriting track artist semantics (album artist is not added as track artist).
+    /// - Deterministic composite album identity aligned with [`Album::derive_id`].
+    /// - Safe, non-panicking duration conversion.
+    /// - Direct mapping of track and disc numbers.
+    pub fn from_extracted(extracted: &ExtractedFileMetadata) -> Result<Self, ValidationError> {
+        let fallback_title = extracted
+            .discovered
+            .original_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Unknown Track");
+
+        let tags = extracted.tags();
+        let title = tags
+            .title
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(fallback_title);
+
+        let track_id = TrackId::new(&extracted.discovered.normalized_path)?;
+        let source = TrackSource::local(extracted.discovered.original_path.to_string_lossy())?;
+
+        let mut track = Self::new(track_id, title, source)?;
+
+        // Track artist association (Track artist only; Album artist is NOT mixed in)
+        if let Some(artist_name) = tags
+            .artist
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if let Ok(artist_id) = ArtistId::new(artist_name) {
+                track = track.with_artist(artist_id);
+            }
+        }
+
+        // Album association using collision-resistant AlbumId aligned with Album::from_extracted
+        if let Some(album_title) = tags
+            .album
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let effective_artist = tags
+                .album_artist
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    tags.artist
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                });
+
+            if let Ok(album_id) = Album::derive_id(album_title, effective_artist) {
+                track = track.with_album(album_id);
+            }
+        }
+
+        // Duration conversion with safety guards
+        if let Some(secs) = extracted.duration_seconds() {
+            if let Some(dur) = safe_duration_from_secs_f64(secs) {
+                track = track.with_duration(dur);
+            }
+        }
+
+        if let Some(tn) = tags.track_number {
+            track = track.with_track_number(tn);
+        }
+
+        if let Some(dn) = tags.disc_number {
+            track = track.with_disc_number(dn);
         }
 
         Ok(track)
@@ -194,6 +314,8 @@ impl Track {
 mod tests {
     use super::*;
     use crate::decoder::{AudioTags, CodecType, ContainerType, TrackInfo};
+    use crate::library::discovery::{DiscoveredAudioFile, SupportedAudioFormat};
+    use std::path::PathBuf;
 
     #[test]
     fn valid_track_constructs() {
@@ -207,7 +329,8 @@ mod tests {
             .with_artist(art_id.clone())
             .with_album(alb_id.clone())
             .with_duration(Duration::from_secs(212))
-            .with_track_number(2);
+            .with_track_number(2)
+            .with_disc_number(1);
 
         assert_eq!(track.id, id);
         assert_eq!(track.title, "Aerodynamic");
@@ -216,6 +339,7 @@ mod tests {
         assert_eq!(track.album, Some(alb_id));
         assert_eq!(track.duration, Some(Duration::from_secs(212)));
         assert_eq!(track.track_number, Some(2));
+        assert_eq!(track.disc_number, Some(1));
     }
 
     #[test]
@@ -248,6 +372,8 @@ mod tests {
                 title: Some("Harder, Better, Faster, Stronger".to_string()),
                 artist: Some("Daft Punk".to_string()),
                 album: Some("Discovery".to_string()),
+                track_number: Some(4),
+                disc_number: Some(1),
                 ..Default::default()
             },
             duration_seconds: Some(224.5),
@@ -260,5 +386,117 @@ mod tests {
         assert_eq!(track.artists[0].as_str(), "Daft Punk");
         assert_eq!(track.album.as_ref().unwrap().as_str(), "Discovery");
         assert_eq!(track.duration, Some(Duration::from_secs_f64(224.5)));
+        assert_eq!(track.track_number, Some(4));
+        assert_eq!(track.disc_number, Some(1));
+    }
+
+    #[test]
+    fn track_from_extracted_separates_identity_and_source() {
+        let discovered = DiscoveredAudioFile {
+            original_path: PathBuf::from(r"C:\Music\Special Tracks\song.flac"),
+            normalized_path: "C:/Music/Special Tracks/song.flac".to_string(),
+            format: SupportedAudioFormat::Flac,
+            file_size_bytes: 5000,
+        };
+        let audio = AudioFileMetadata {
+            file_path: r"C:\Music\Special Tracks\song.flac".to_string(),
+            container: ContainerType::Flac,
+            track: TrackInfo {
+                track_index: 0,
+                codec: CodecType::Flac,
+                sample_rate: 44100,
+                channels: 2,
+                bit_depth: Some(16),
+                channel_layout: Some("Stereo".to_string()),
+            },
+            tags: AudioTags {
+                title: Some("One More Time".to_string()),
+                artist: Some("Daft Punk".to_string()),
+                album_artist: Some("Various Artists".to_string()), // Should NOT overwrite track artist!
+                album: Some("Discovery".to_string()),
+                track_number: Some(1),
+                disc_number: Some(1),
+                ..Default::default()
+            },
+            duration_seconds: Some(320.0),
+            total_frames: Some(14112000),
+        };
+        let extracted = ExtractedFileMetadata::new(discovered, audio);
+
+        let track = Track::from_extracted(&extracted).expect("conversion succeeds");
+
+        // Identity MUST use normalized path
+        assert_eq!(track.id.as_str(), "C:/Music/Special Tracks/song.flac");
+        // Playback source MUST use original path
+        assert_eq!(
+            track.source,
+            TrackSource::LocalFile {
+                path: r"C:\Music\Special Tracks\song.flac".to_string()
+            }
+        );
+        assert_eq!(track.title, "One More Time");
+        // Only track artist is recorded; album_artist did not overwrite it
+        assert_eq!(track.artists.len(), 1);
+        assert_eq!(track.artists[0].as_str(), "Daft Punk");
+        // Album ID incorporates album_artist ("Various Artists::Discovery")
+        assert_eq!(
+            track.album.as_ref().unwrap().as_str(),
+            "Various Artists::Discovery"
+        );
+        assert_eq!(track.duration, Some(Duration::from_secs(320)));
+        assert_eq!(track.track_number, Some(1));
+        assert_eq!(track.disc_number, Some(1));
+    }
+
+    #[test]
+    fn track_from_extracted_falls_back_to_file_stem_when_title_missing() {
+        let discovered = DiscoveredAudioFile {
+            original_path: PathBuf::from("/music/01-untitled_track.mp3"),
+            normalized_path: "/music/01-untitled_track.mp3".to_string(),
+            format: SupportedAudioFormat::Mp3,
+            file_size_bytes: 3000,
+        };
+        let audio = AudioFileMetadata {
+            file_path: "/music/01-untitled_track.mp3".to_string(),
+            container: ContainerType::Mp3,
+            track: TrackInfo {
+                track_index: 0,
+                codec: CodecType::Mp3,
+                sample_rate: 44100,
+                channels: 2,
+                bit_depth: None,
+                channel_layout: Some("Stereo".to_string()),
+            },
+            tags: AudioTags {
+                title: Some("   \t ".to_string()), // blank title should fall back
+                artist: None,
+                album: None,
+                ..Default::default()
+            },
+            duration_seconds: None,
+            total_frames: None,
+        };
+        let extracted = ExtractedFileMetadata::new(discovered, audio);
+
+        let track = Track::from_extracted(&extracted).expect("fallback title succeeds");
+        assert_eq!(track.title, "01-untitled_track");
+        assert!(track.artists.is_empty());
+        assert_eq!(track.album, None);
+        assert_eq!(track.duration, None);
+    }
+
+    #[test]
+    fn safe_duration_conversion_handles_all_edge_cases() {
+        assert_eq!(safe_duration_from_secs_f64(0.0), Some(Duration::ZERO));
+        assert_eq!(
+            safe_duration_from_secs_f64(12.345),
+            Some(Duration::from_secs_f64(12.345))
+        );
+        assert_eq!(safe_duration_from_secs_f64(-0.001), None);
+        assert_eq!(safe_duration_from_secs_f64(-100.0), None);
+        assert_eq!(safe_duration_from_secs_f64(f64::NAN), None);
+        assert_eq!(safe_duration_from_secs_f64(f64::INFINITY), None);
+        assert_eq!(safe_duration_from_secs_f64(f64::NEG_INFINITY), None);
+        assert_eq!(safe_duration_from_secs_f64(1e30), None);
     }
 }
