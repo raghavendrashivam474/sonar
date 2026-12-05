@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'src/services/audio_controller.dart';
+import 'src/services/library_controller.dart';
 import 'src/widgets/file_selector_widget.dart';
+import 'src/widgets/library_widget.dart';
 import 'src/widgets/playback_controls_widget.dart';
 import 'src/widgets/track_info_widget.dart';
 import 'src/widgets/visualizer_widget.dart';
@@ -44,16 +46,21 @@ class SonarPlayerScreen extends StatefulWidget {
 
 class _SonarPlayerScreenState extends State<SonarPlayerScreen> {
   late final AudioController _controller;
+  late final LibraryController _libraryController;
 
   @override
   void initState() {
     super.initState();
     _controller = AudioController();
-    _controller.initialize();
+    _libraryController = LibraryController();
+    _controller.initialize().then((_) {
+      _libraryController.refresh();
+    });
   }
 
   @override
   void dispose() {
+    _libraryController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -93,7 +100,10 @@ class _SonarPlayerScreenState extends State<SonarPlayerScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Re-initialize Engine',
-            onPressed: () => _controller.initialize(),
+            onPressed: () {
+              _controller.initialize();
+              _libraryController.refresh();
+            },
           ),
         ],
       ),
@@ -161,6 +171,11 @@ class _SonarPlayerScreenState extends State<SonarPlayerScreen> {
                       onStop: _controller.stop,
                       onVolumeChanged: _controller.setVolume,
                       onToggleMute: _controller.toggleMute,
+                    ),
+                    const SizedBox(height: 12),
+                    LibraryWidget(
+                      libraryController: _libraryController,
+                      audioController: _controller,
                     ),
                     const SizedBox(height: 12),
                     FileSelectorWidget(

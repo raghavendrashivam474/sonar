@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../rust/bridge/api.dart';
 import '../rust/bridge/dto.dart';
@@ -187,6 +187,17 @@ class AudioController extends ValueNotifier<AudioPlayerState> {
   }
 
   /// Clears the active error message.
+    /// Immediately fetches an instantaneous snapshot without waiting for the next timer cycle.
+  void refreshSnapshot() {
+    if (_disposed || !value.isInitialized) return;
+    try {
+      final snap = bridgeGetSnapshot();
+      value = value.copyWith(snapshot: snap);
+    } catch (e) {
+      debugPrint('Manual snapshot refresh error: $e');
+    }
+  }
+
   void clearError() {
     value = value.copyWith(clearError: true);
   }
