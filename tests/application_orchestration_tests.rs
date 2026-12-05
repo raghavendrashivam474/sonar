@@ -67,6 +67,7 @@ fn create_dummy_decoder(path: &str, duration_secs: f64) -> Box<dyn AudioDecoder 
             title: Some(path.to_string()),
             artist: Some("Test Artist".to_string()),
             album: Some("Test Album".to_string()),
+            ..Default::default()
         },
         duration_seconds: Some(duration_secs),
         total_frames: Some((duration_secs * 44100.0) as u64),

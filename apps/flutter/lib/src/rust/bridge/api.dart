@@ -79,3 +79,57 @@ VisualizerFrameDto bridgeGetVisualizerFrame() =>
 /// Gracefully terminates worker threads and releases audio streams.
 Future<void> bridgeShutdown() =>
     RustLib.instance.api.crateBridgeApiBridgeShutdown();
+
+/// Scans a directory, extracts metadata, reconciles the library index, and returns telemetry.
+/// Executed asynchronously off the main audio thread.
+Future<LibraryScanResultDto> bridgeScanDirectory({required String path}) =>
+    RustLib.instance.api.crateBridgeApiBridgeScanDirectory(path: path);
+
+/// Returns aggregate entity counts in the library.
+LibrarySnapshotDto bridgeGetLibrarySnapshot() =>
+    RustLib.instance.api.crateBridgeApiBridgeGetLibrarySnapshot();
+
+/// Retrieves all indexed tracks sorted deterministically.
+Future<List<LibraryTrackDto>> bridgeGetLibraryTracks() =>
+    RustLib.instance.api.crateBridgeApiBridgeGetLibraryTracks();
+
+/// Retrieves all indexed albums sorted alphabetically.
+Future<List<LibraryAlbumDto>> bridgeGetLibraryAlbums() =>
+    RustLib.instance.api.crateBridgeApiBridgeGetLibraryAlbums();
+
+/// Retrieves all indexed artists sorted alphabetically.
+Future<List<LibraryArtistDto>> bridgeGetLibraryArtists() =>
+    RustLib.instance.api.crateBridgeApiBridgeGetLibraryArtists();
+
+/// Retrieves all tracks belonging to a given artist.
+Future<List<LibraryTrackDto>> bridgeGetTracksByArtist({
+  required String artistId,
+}) => RustLib.instance.api.crateBridgeApiBridgeGetTracksByArtist(
+  artistId: artistId,
+);
+
+/// Retrieves all tracks belonging to a given album.
+Future<List<LibraryTrackDto>> bridgeGetTracksByAlbum({
+  required String albumId,
+}) =>
+    RustLib.instance.api.crateBridgeApiBridgeGetTracksByAlbum(albumId: albumId);
+
+/// Searches tracks, albums, and artists with deterministic ranking.
+Future<List<LibraryTrackDto>> bridgeSearchLibrary({required String query}) =>
+    RustLib.instance.api.crateBridgeApiBridgeSearchLibrary(query: query);
+
+/// Replaces the playback queue with a single track and begins playback immediately.
+Future<PlaybackSnapshotDto> bridgePlayTrack({required String trackId}) =>
+    RustLib.instance.api.crateBridgeApiBridgePlayTrack(trackId: trackId);
+
+/// Replaces the playback queue with all tracks in an album and begins playback with track 1.
+Future<PlaybackSnapshotDto> bridgePlayAlbum({required String albumId}) =>
+    RustLib.instance.api.crateBridgeApiBridgePlayAlbum(albumId: albumId);
+
+/// Appends a library track to the current queue without interrupting playback.
+Future<QueueSnapshotDto> bridgeAddTrackToQueue({required String trackId}) =>
+    RustLib.instance.api.crateBridgeApiBridgeAddTrackToQueue(trackId: trackId);
+
+/// Appends all tracks from an album to the current queue without interrupting playback.
+Future<QueueSnapshotDto> bridgeAddAlbumToQueue({required String albumId}) =>
+    RustLib.instance.api.crateBridgeApiBridgeAddAlbumToQueue(albumId: albumId);

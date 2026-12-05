@@ -67,9 +67,24 @@ pub struct TrackInfo {
 /// Metadata tags extracted from the audio file, if present.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AudioTags {
+    /// Track title (e.g. from TIT2 / TITLE).
     pub title: Option<String>,
+    /// Credited track artist (e.g. from TPE1 / ARTIST).
     pub artist: Option<String>,
+    /// Album title (e.g. from TALB / ALBUM).
     pub album: Option<String>,
+    /// Album artist / band (e.g. from TPE2 / ALBUMARTIST).
+    pub album_artist: Option<String>,
+    /// Track sequence number on disc (parsed integer, > 0).
+    pub track_number: Option<u32>,
+    /// Disc number for multi-disc releases (parsed integer, > 0).
+    pub disc_number: Option<u32>,
+    /// Genre description (e.g. from TCON / GENRE).
+    pub genre: Option<String>,
+    /// Release year (4-digit, 1000..=9999).
+    pub year: Option<u32>,
+    /// Raw date string from tag (e.g. "2001-03-12").
+    pub raw_date: Option<String>,
 }
 
 /// Complete audio file inspection result.
@@ -114,5 +129,11 @@ mod tests {
         assert!(tags.title.is_none());
         assert!(tags.artist.is_none());
         assert!(tags.album.is_none());
+        assert!(tags.album_artist.is_none());
+        assert!(tags.track_number.is_none());
+        assert!(tags.disc_number.is_none());
+        assert!(tags.genre.is_none());
+        assert!(tags.year.is_none());
+        assert!(tags.raw_date.is_none());
     }
 }

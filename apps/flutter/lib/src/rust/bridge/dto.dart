@@ -6,6 +6,286 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+/// Detailed album representation for library browsing.
+class LibraryAlbumDto {
+  /// Unique album domain identifier.
+  final String id;
+
+  /// Album display title.
+  final String title;
+
+  /// Comma-separated credited artist names, or "Unknown Artist".
+  final String artist;
+
+  /// Artist domain identifiers.
+  final List<String> artistIds;
+
+  /// Release year, if known.
+  final int? releaseYear;
+
+  /// Artwork URI or path, if available.
+  final String? artworkUri;
+
+  /// Total number of tracks in album.
+  final BigInt trackCount;
+
+  const LibraryAlbumDto({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.artistIds,
+    this.releaseYear,
+    this.artworkUri,
+    required this.trackCount,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      artist.hashCode ^
+      artistIds.hashCode ^
+      releaseYear.hashCode ^
+      artworkUri.hashCode ^
+      trackCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryAlbumDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          artist == other.artist &&
+          artistIds == other.artistIds &&
+          releaseYear == other.releaseYear &&
+          artworkUri == other.artworkUri &&
+          trackCount == other.trackCount;
+}
+
+/// Detailed artist representation for library browsing.
+class LibraryArtistDto {
+  /// Unique artist domain identifier.
+  final String id;
+
+  /// Artist display name.
+  final String name;
+
+  /// Total albums credited to this artist.
+  final BigInt albumCount;
+
+  /// Total tracks credited to this artist.
+  final BigInt trackCount;
+
+  const LibraryArtistDto({
+    required this.id,
+    required this.name,
+    required this.albumCount,
+    required this.trackCount,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ albumCount.hashCode ^ trackCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryArtistDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          albumCount == other.albumCount &&
+          trackCount == other.trackCount;
+}
+
+/// Metrics summary from a directory scan and reconciliation operation.
+class LibraryScanResultDto {
+  /// Normalized root path scanned.
+  final String scannedRoot;
+
+  /// Supported audio files discovered on disk.
+  final BigInt filesDiscovered;
+
+  /// Audio files whose metadata was successfully extracted.
+  final BigInt filesExtracted;
+
+  /// Audio files that failed metadata extraction.
+  final BigInt extractionFailures;
+
+  /// New tracks added to library.
+  final BigInt tracksAdded;
+
+  /// Existing tracks updated with fresh metadata.
+  final BigInt tracksUpdated;
+
+  /// Tracks removed because their files no longer exist.
+  final BigInt tracksRemoved;
+
+  /// Total tracks in library after reconciliation.
+  final BigInt totalTracks;
+
+  /// Total albums in library after reconciliation.
+  final BigInt totalAlbums;
+
+  /// Total artists in library after reconciliation.
+  final BigInt totalArtists;
+
+  /// Total elapsed wall-clock time in milliseconds.
+  final BigInt durationMs;
+
+  const LibraryScanResultDto({
+    required this.scannedRoot,
+    required this.filesDiscovered,
+    required this.filesExtracted,
+    required this.extractionFailures,
+    required this.tracksAdded,
+    required this.tracksUpdated,
+    required this.tracksRemoved,
+    required this.totalTracks,
+    required this.totalAlbums,
+    required this.totalArtists,
+    required this.durationMs,
+  });
+
+  @override
+  int get hashCode =>
+      scannedRoot.hashCode ^
+      filesDiscovered.hashCode ^
+      filesExtracted.hashCode ^
+      extractionFailures.hashCode ^
+      tracksAdded.hashCode ^
+      tracksUpdated.hashCode ^
+      tracksRemoved.hashCode ^
+      totalTracks.hashCode ^
+      totalAlbums.hashCode ^
+      totalArtists.hashCode ^
+      durationMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryScanResultDto &&
+          runtimeType == other.runtimeType &&
+          scannedRoot == other.scannedRoot &&
+          filesDiscovered == other.filesDiscovered &&
+          filesExtracted == other.filesExtracted &&
+          extractionFailures == other.extractionFailures &&
+          tracksAdded == other.tracksAdded &&
+          tracksUpdated == other.tracksUpdated &&
+          tracksRemoved == other.tracksRemoved &&
+          totalTracks == other.totalTracks &&
+          totalAlbums == other.totalAlbums &&
+          totalArtists == other.totalArtists &&
+          durationMs == other.durationMs;
+}
+
+/// Point-in-time summary of total entities in the library.
+class LibrarySnapshotDto {
+  /// Total indexed tracks.
+  final BigInt totalTracks;
+
+  /// Total indexed albums.
+  final BigInt totalAlbums;
+
+  /// Total indexed artists.
+  final BigInt totalArtists;
+
+  const LibrarySnapshotDto({
+    required this.totalTracks,
+    required this.totalAlbums,
+    required this.totalArtists,
+  });
+
+  @override
+  int get hashCode =>
+      totalTracks.hashCode ^ totalAlbums.hashCode ^ totalArtists.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibrarySnapshotDto &&
+          runtimeType == other.runtimeType &&
+          totalTracks == other.totalTracks &&
+          totalAlbums == other.totalAlbums &&
+          totalArtists == other.totalArtists;
+}
+
+/// Detailed track representation for library browsing.
+class LibraryTrackDto {
+  /// Unique track identifier.
+  final String id;
+
+  /// Track display title.
+  final String title;
+
+  /// Comma-separated credited artist names, or "Unknown Artist".
+  final String artist;
+
+  /// Artist domain identifiers.
+  final List<String> artistIds;
+
+  /// Associated album title, if any.
+  final String? album;
+
+  /// Associated album identifier, if any.
+  final String? albumId;
+
+  /// Duration in milliseconds.
+  final BigInt durationMs;
+
+  /// Position within album or release, if known.
+  final int? trackNumber;
+
+  /// Disc number within multi-disc release, if known.
+  final int? discNumber;
+
+  /// File path or source URI.
+  final String uri;
+
+  const LibraryTrackDto({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.artistIds,
+    this.album,
+    this.albumId,
+    required this.durationMs,
+    this.trackNumber,
+    this.discNumber,
+    required this.uri,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      artist.hashCode ^
+      artistIds.hashCode ^
+      album.hashCode ^
+      albumId.hashCode ^
+      durationMs.hashCode ^
+      trackNumber.hashCode ^
+      discNumber.hashCode ^
+      uri.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryTrackDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          artist == other.artist &&
+          artistIds == other.artistIds &&
+          album == other.album &&
+          albumId == other.albumId &&
+          durationMs == other.durationMs &&
+          trackNumber == other.trackNumber &&
+          discNumber == other.discNumber &&
+          uri == other.uri;
+}
+
 /// Point-in-time snapshot of engine playback metrics for the UI.
 class PlaybackSnapshotDto {
   /// State machine identifier string ("Empty", "Loading", "Ready", "Playing", "Paused", "Stopped", "Completed", "Error").
